@@ -1,0 +1,200 @@
+<!DOCTYPE html>
+<html lang="ms">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="robots" content="noindex, nofollow">
+  <meta name="referrer" content="no-referrer">
+  <title>Hub Rumah</title>
+  <link rel="manifest" href="manifest.webmanifest">
+  <link rel="icon" href="icon-192.png">
+  <link rel="apple-touch-icon" href="apple-touch-icon.png">
+  <meta name="theme-color" content="#1E6B4E" media="(prefers-color-scheme: light)">
+  <meta name="theme-color" content="#163D2E" media="(prefers-color-scheme: dark)">
+  <style>
+    :root { color-scheme: light dark; --bg: #F3F5F4; --surface: #fff; --line: #CDD6D1; --ink: #12201B; --muted: #55645E; --pandan: #1E6B4E; --on: #fff; --cili: #B3261E; }
+    @media (prefers-color-scheme: dark) { :root { --bg: #101715; --surface: #1A2320; --line: #3A4742; --ink: #E8EEEB; --muted: #A3B1AB; --pandan: #5BC497; --on: #0C1F17; --cili: #FFB4AB; } }
+    * { box-sizing: border-box; }
+    [hidden] { display: none !important; }
+    html, body { height: 100%; margin: 0; }
+    body { display: flex; flex-direction: column; height: 100vh; height: 100dvh; overflow: hidden; background: var(--bg); color: var(--ink); font: 16px/1.5 system-ui, Roboto, sans-serif; }
+    iframe { flex: 1; width: 100%; min-height: 0; border: 0; display: block; background: var(--bg); }
+    main { flex: 1; overflow-y: auto; padding: 32px 20px; }
+    main > div { max-width: 440px; margin: 0 auto; }
+    .logo { width: 64px; height: 64px; border-radius: 16px; display: block; }
+    h1 { font-size: 1.5rem; line-height: 1.25; margin: 16px 0 8px; }
+    p { margin: 0 0 16px; }
+    label { display: block; font-weight: 600; margin: 0 0 6px; }
+    input { width: 100%; min-height: 48px; padding: 10px 12px; font: inherit; color: inherit; background: var(--surface); border: 1px solid var(--line); border-radius: 10px; }
+    button { min-height: 48px; padding: 0 18px; font: inherit; font-weight: 600; border-radius: 10px; border: 1px solid var(--line); background: var(--surface); color: var(--ink); cursor: pointer; }
+    button.utama { background: var(--pandan); border-color: var(--pandan); color: var(--on); }
+    main button { width: 100%; margin-top: 12px; }
+    :focus-visible { outline: 3px solid var(--pandan); outline-offset: 2px; }
+    #ralat { color: var(--cili); margin: 8px 0 0; }
+    .nota { color: var(--muted); font-size: 0.92rem; }
+    #borang + .nota { margin-top: 16px; }
+    #bantuan { border-top: 1px solid var(--line); margin-top: 24px; padding-top: 16px; }
+    #bantuan h2 { font-size: 1.05rem; margin: 0 0 8px; }
+    li { margin-bottom: 10px; }
+    code { overflow-wrap: anywhere; }
+    .bar { display: flex; align-items: center; gap: 8px; padding: 10px 12px; background: var(--surface); border-top: 1px solid var(--line); }
+    .bar span { flex: 1; font-size: 0.95rem; line-height: 1.35; }
+  </style>
+</head>
+<body>
+  <main id="tetapan" hidden><div>
+    <img class="logo" src="icon-192.png" alt="">
+    <h1>Sambungkan Hub Rumah</h1>
+    <p>Tampal pautan web app Hub Rumah anda. Buat sekali sahaja pada telefon ini.</p>
+    <form id="borang" novalidate>
+      <label for="pautan">Pautan web app</label>
+      <input id="pautan" type="url" inputmode="url" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="https://script.google.com/macros/s/…/exec" aria-describedby="ralat">
+      <p id="ralat" role="alert"></p>
+      <button class="utama" type="submit">Sambung</button>
+    </form>
+    <p class="nota">Pautan disimpan dalam telefon ini sahaja dan tidak dimuat naik ke GitHub.</p>
+    <button id="salin" type="button" hidden>Salin pautan untuk telefon lain</button>
+    <button id="batal" type="button" hidden>Kembali ke Hub Rumah</button>
+    <section id="bantuan" hidden>
+      <h2>Jika app tidak terpapar</h2>
+      <ol>
+        <li>Dalam Apps Script, buka <b>Project Settings &gt; Script Properties</b>. Tambah <code>ALLOW_EMBED</code> dengan nilai <code>1</code>.</li>
+        <li>Buka <b>Deploy &gt; Manage deployments</b>. Pastikan <b>Who has access</b> ialah <b>Anyone</b>.</li>
+        <li>Salin pautan <b>Web app</b> yang berakhir dengan <code>/exec</code>, kemudian tampal di atas.</li>
+      </ol>
+    </section>
+  </div></main>
+
+  <main id="luarTalian" hidden><div>
+    <img class="logo" src="icon-192.png" alt="">
+    <h1>Tiada sambungan internet</h1>
+    <p>Hub Rumah akan dibuka semula sebaik sahaja telefon anda kembali dalam talian.</p>
+    <button id="cuba" class="utama" type="button">Cuba semula</button>
+  </div></main>
+
+  <div id="barSah" class="bar" hidden>
+    <span>Adakah Hub Rumah terpapar di atas?</span>
+    <button id="tidak" type="button">Tidak</button>
+    <button id="ya" class="utama" type="button">Ya</button>
+  </div>
+  <div id="barPasang" class="bar" hidden>
+    <span id="teksPasang">Tekan ⋮ dalam Chrome, kemudian pilih <b>Tambah ke skrin utama</b> dan <b>Pasang</b>.</span>
+    <button id="pasang" class="utama" type="button" hidden>Pasang</button>
+    <button id="tutup" type="button">Tutup</button>
+  </div>
+
+  <script>
+    (function () {
+      'use strict';
+      var K_URL = 'hubrumah_url', K_SAH = 'hubrumah_sah';
+      var $ = function (id) { return document.getElementById(id); };
+      var bingkai = null, tawaran = null, pasangDitutup = false;
+
+      function baca(k) { try { return localStorage.getItem(k) || ''; } catch (e) { return ''; } }
+      function simpan(k, v) { try { localStorage.setItem(k, v); return true; } catch (e) { return false; } }
+
+      // Hanya web app Apps Script diterima, supaya halaman ini tidak boleh dijadikan bingkai untuk laman lain.
+      function kemasPautan(s) {
+        var u;
+        try { u = new URL(String(s).trim()); } catch (e) { return ''; }
+        if (u.protocol !== 'https:' || u.host !== 'script.google.com' || u.username || u.password) return '';
+        var p = u.pathname.replace(/\/u\/\d+\//, '/').replace(/\/$/, '');
+        return /^\/(macros|a\/macros\/[\w.-]+|a\/[\w.-]+\/macros)\/s\/[\w-]+\/exec$/.test(p) ? 'https://script.google.com' + p : '';
+      }
+
+      function dipasang() { return matchMedia('(display-mode: standalone)').matches || navigator.standalone === true; }
+
+      function papar(apa) {
+        $('tetapan').hidden = apa !== 'tetapan';
+        $('luarTalian').hidden = apa !== 'luarTalian';
+        if (bingkai) bingkai.hidden = apa !== 'app';
+        $('barSah').hidden = !(apa === 'app' && !baca(K_SAH));
+        $('barPasang').hidden = !(apa === 'app' && baca(K_SAH) && !dipasang() && !pasangDitutup);
+      }
+
+      function bukaApp() {
+        var url = kemasPautan(baca(K_URL));
+        if (!url) { bukaTetapan(''); return; }
+        if (!bingkai || bingkai.src !== url) {
+          if (!navigator.onLine) { papar('luarTalian'); return; }
+          if (bingkai) bingkai.remove();
+          bingkai = document.createElement('iframe');
+          bingkai.title = 'Hub Rumah';
+          bingkai.allow = 'geolocation; camera; microphone; clipboard-read; clipboard-write; web-share; fullscreen';
+          bingkai.src = url;
+          document.body.insertBefore(bingkai, $('barSah'));
+        }
+        papar('app');
+      }
+
+      function bukaTetapan(isi, bantuan) {
+        var ada = kemasPautan(baca(K_URL));
+        $('pautan').value = isi || ada;
+        $('ralat').textContent = '';
+        $('salin').hidden = $('batal').hidden = !ada;
+        $('bantuan').hidden = !bantuan && !ada;
+        papar('tetapan');
+      }
+
+      $('borang').addEventListener('submit', function (e) {
+        e.preventDefault();
+        var s = $('pautan').value.trim(), url = kemasPautan(s);
+        if (!url) {
+          $('ralat').textContent = /\/dev\/?($|\?)/.test(s)
+            ? 'Ini pautan ujian (/dev). Guna pautan yang berakhir dengan /exec.'
+            : 'Pautan mesti bermula dengan https://script.google.com/ dan berakhir dengan /exec.';
+          $('pautan').focus();
+          return;
+        }
+        var sama = url === baca(K_URL);
+        if (!simpan(K_URL, url)) { $('ralat').textContent = 'Pelayar ini menyekat simpanan. Buka halaman ini dalam Chrome biasa, bukan mod Incognito.'; return; }
+        if (!sama) simpan(K_SAH, '');
+        if (bingkai) { bingkai.remove(); bingkai = null; }
+        bukaApp();
+      });
+      $('batal').addEventListener('click', bukaApp);
+      $('salin').addEventListener('click', function () {
+        // Pautan app diletakkan selepas "#", jadi ia tidak dihantar ke pelayan GitHub.
+        var p = location.origin + location.pathname + '#app=' + encodeURIComponent(baca(K_URL)), b = this;
+        var gagal = function () { prompt('Salin pautan ini:', p); };
+        if (!navigator.clipboard) { gagal(); return; }
+        navigator.clipboard.writeText(p).then(function () {
+          b.textContent = 'Disalin';
+          setTimeout(function () { b.textContent = 'Salin pautan untuk telefon lain'; }, 2000);
+        }, gagal);
+      });
+      $('cuba').addEventListener('click', bukaApp);
+      addEventListener('online', function () { if (!$('luarTalian').hidden) bukaApp(); });
+      $('ya').addEventListener('click', function () { simpan(K_SAH, '1'); papar('app'); });
+      $('tidak').addEventListener('click', function () { bukaTetapan('', true); });
+
+      addEventListener('beforeinstallprompt', function (e) {
+        e.preventDefault();
+        tawaran = e;
+        $('teksPasang').textContent = 'Pasang Hub Rumah untuk buka skrin penuh.';
+        $('pasang').hidden = false;
+      });
+      $('pasang').addEventListener('click', function () {
+        if (!tawaran) return;
+        tawaran.prompt();
+        tawaran = null;
+        $('pasang').hidden = true;
+        $('teksPasang').textContent = 'Selepas dipasang, buka Hub Rumah daripada ikon di skrin utama.';
+      });
+      $('tutup').addEventListener('click', function () { pasangDitutup = true; papar('app'); });
+
+      if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(function () {});
+
+      // Pautan perkongsian hanya mengisi borang. Pengguna tetap perlu menekan "Sambung".
+      var h = /^#app=(.+)$/.exec(location.hash), kongsi = '';
+      if (h) {
+        try { kongsi = kemasPautan(decodeURIComponent(h[1])); } catch (e) {}
+        history.replaceState(null, '', location.pathname + location.search);
+      }
+      if (kongsi && kongsi !== baca(K_URL)) bukaTetapan(kongsi);
+      else if (/[?&]tetapan=1/.test(location.search)) bukaTetapan('');
+      else bukaApp();
+    })();
+  </script>
+</body>
+</html>
