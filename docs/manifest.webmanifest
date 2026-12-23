@@ -1,0 +1,20 @@
+{
+  "id": "./",
+  "name": "Hub Rumah",
+  "short_name": "Hub Rumah",
+  "description": "Pengurusan rumah tangga keluarga",
+  "lang": "ms",
+  "start_url": "./",
+  "scope": "./",
+  "display": "standalone",
+  "background_color": "#1E6B4E",
+  "theme_color": "#1E6B4E",
+  "icons": [
+    { "src": "icon-192.png", "sizes": "192x192", "type": "image/png", "purpose": "any" },
+    { "src": "icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any" },
+    { "src": "icon-maskable-512.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable" }
+  ],
+  "shortcuts": [
+    { "name": "Tukar pautan app", "short_name": "Tetapan", "url": "./?tetapan=1", "icons": [{ "src": "icon-192.png", "sizes": "192x192" }] }
+  ]
+}
