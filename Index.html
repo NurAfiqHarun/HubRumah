@@ -1714,8 +1714,8 @@
       </div>
       <div id="pinStepPin" style="display:none;">
         <h2 id="pinTitle">PIN</h2>
-        <p class="pin-sub">Masukkan PIN 4 digit anda</p>
-        <div class="pin-dots" id="pinDots"><span></span><span></span><span></span><span></span></div>
+        <p class="pin-sub" id="pinSub">Masukkan PIN 6 digit anda</p>
+        <div class="pin-dots" id="pinDots"><span></span><span></span><span></span><span></span><span></span><span></span></div>
         <div class="pin-msg" id="pinMsg" role="alert"></div>
         <div class="pin-pad" id="pinPad">
           <button onclick="pinKey('1')">1</button><button onclick="pinKey('2')">2</button><button onclick="pinKey('3')">3</button>
@@ -3523,7 +3523,9 @@
       }
     }
 
-    var pinWho = '', pinVal = '', pinBusy = false, pinShown = false, pinTimer = null;
+    var PIN_LEN = 6, pinWho = '', pinVal = '', pinBusy = false, pinShown = false, pinTimer = null;
+    var pinLocks = {};      // baki masa kunci setiap orang (masa tamat, ms)
+    var pinBaru = null;     // PIN lalai diterima: { token, lama, np } sehingga PIN sendiri dicipta
 
     function tunjukPin() {
       if (pinShown) return;
@@ -3541,14 +3543,16 @@
         });
         if (missing.length) {
           help.style.display = 'block';
-          help.innerHTML = 'PIN belum ditetapkan untuk: <b>' + missing.join(', ') + '</b>.<br>Di editor Apps Script: Project Settings → Script Properties → tambah ' + missing.join(' dan ') + ' dengan nilai 4 digit.';
+          help.innerHTML = 'PIN belum ditetapkan untuk: <b>' + missing.join(', ') + '</b>.<br>Di editor Apps Script: Project Settings → Script Properties → tambah ' + missing.join(' dan ') + ' dengan nilai 6 digit.';
         } else help.style.display = 'none';
-        if (st && st.lockSec) pinKunci(st.lockSec);
+        ['Suami', 'Isteri'].forEach(function(w) { var s = st && st.locks && st.locks[w]; pinLocks[w] = s ? Date.now() + s * 1000 : 0; });
+        if (pinWho && pinLocks[pinWho] > Date.now()) pinKunci((pinLocks[pinWho] - Date.now()) / 1000);
       }).withFailureHandler(function() {}).authStatus();
     }
 
     function pinTukarOrang() {
-      pinWho = ''; pinVal = ''; renderDots();
+      pinWho = ''; pinVal = ''; pinBaru = null; renderDots();
+      if (pinTimer) { clearInterval(pinTimer); pinTimer = null; }
       document.getElementById('pinStepWho').style.display = 'block';
       document.getElementById('pinStepPin').style.display = 'none';
     }
@@ -3556,7 +3560,9 @@
     function pinPilih(w) {
       pinWho = w; pinVal = '';
       document.getElementById('pinTitle').innerText = (w === 'Suami' ? '👨 ' : '👩 ') + w;
+      document.getElementById('pinSub').innerText = 'Masukkan PIN 6 digit anda';
       document.getElementById('pinMsg').innerText = '';
+      if (pinLocks[w] > Date.now()) pinKunci((pinLocks[w] - Date.now()) / 1000);
       document.getElementById('pinStepWho').style.display = 'none';
       document.getElementById('pinStepPin').style.display = 'block';
       renderDots();
@@ -3570,9 +3576,9 @@
     function pinKey(k) {
       if (pinBusy || pinTimer) return;
       if (k === 'del') pinVal = pinVal.slice(0, -1);
-      else if (pinVal.length < 4) pinVal += k;
+      else if (pinVal.length < PIN_LEN) pinVal += k;
       renderDots();
-      if (pinVal.length === 4) pinHantar();
+      if (pinVal.length === PIN_LEN) { if (pinBaru) pinCipta(); else pinHantar(); }
     }
 
     function pinKunci(sec) {
@@ -3592,23 +3598,63 @@
       msg.innerText = 'Menyemak…'; msg.style.color = 'var(--muted)';
       google.script.run.withSuccessHandler(function(r) {
         pinBusy = false; msg.style.color = '';
-        if (r && r.success) {
-          simpanSesi({ token: r.token, who: r.who, exp: r.exp });
-          pinShown = false; pinVal = ''; renderDots();
-          document.getElementById('pinGate').classList.remove('show');
-          setActor(r.who);
-          renderPinCard();
-          muatSemuaData();
+        if (r && r.success && r.mustChange) {   // PIN lalai: cipta PIN sendiri dahulu
+          pinBaru = { token: r.token, lama: pinVal, np: '' };
+          pinMintaBaru('');
           return;
         }
-        pinVal = ''; renderDots();
-        var dots = document.getElementById('pinDots'); dots.classList.remove('shake'); void dots.offsetWidth; dots.classList.add('shake');
-        msg.innerText = (r && r.message) || 'PIN salah.';
-        if (r && r.lockSec) pinKunci(r.lockSec);
+        if (r && r.success) { pinMasuk(r.token, r.who, r.exp); return; }
+        pinSalah((r && r.message) || 'PIN salah.');
+        if (r && r.lockSec) { pinLocks[pinWho] = Date.now() + r.lockSec * 1000; pinKunci(r.lockSec); }
       }).withFailureHandler(function(e) {
         pinBusy = false; pinVal = ''; renderDots(); msg.style.color = '';
         msg.innerText = 'Ralat sambungan. Cuba lagi.';
       }).login(pinWho, pinVal, namaPeranti());
+    }
+
+    function pinMasuk(token, who, exp) {
+      simpanSesi({ token: token, who: who, exp: exp });
+      pinShown = false; pinVal = ''; pinBaru = null; renderDots();
+      document.getElementById('pinGate').classList.remove('show');
+      setActor(who);
+      renderPinCard();
+      muatSemuaData();
+    }
+
+    function pinSalah(teks) {
+      pinVal = ''; renderDots();
+      var dots = document.getElementById('pinDots'); dots.classList.remove('shake'); void dots.offsetWidth; dots.classList.add('shake');
+      document.getElementById('pinMsg').innerText = teks;
+    }
+
+    // Langkah selepas PIN lalai: PIN baharu, kemudian ulang
+    function pinMintaBaru(ralat) {
+      pinBaru.np = '';
+      document.getElementById('pinTitle').innerText = 'Cipta PIN baharu';
+      document.getElementById('pinSub').innerText = 'PIN lalai hanya untuk kali pertama. Pilih 6 digit anda sendiri.';
+      document.getElementById('pinMsg').innerText = '';
+      if (ralat) pinSalah(ralat); else { pinVal = ''; renderDots(); }
+    }
+
+    function pinCipta() {
+      var msg = document.getElementById('pinMsg');
+      if (!pinBaru.np) {
+        pinBaru.np = pinVal; pinVal = ''; renderDots(); msg.innerText = '';
+        document.getElementById('pinSub').innerText = 'Masukkan PIN baharu sekali lagi';
+        return;
+      }
+      if (pinVal !== pinBaru.np) { pinMintaBaru('PIN tidak sama. Cuba lagi.'); return; }
+      pinBusy = true;
+      msg.innerText = 'Menyimpan…'; msg.style.color = 'var(--muted)';
+      google.script.run.withSuccessHandler(function(r) {
+        pinBusy = false; msg.style.color = '';
+        if (r && r.success) { pinMasuk(r.token, pinWho, r.exp); return; }
+        if (r && r.auth) { pinTukarOrang(); return; }
+        pinMintaBaru((r && r.message) || 'PIN tidak dapat disimpan.');
+      }).withFailureHandler(function() {
+        pinBusy = false; msg.style.color = '';
+        pinMintaBaru('Ralat sambungan. Cuba lagi.');
+      }).rpcCall(pinBaru.token, 'changePin', [pinWho, pinBaru.lama, pinBaru.np]);
     }
 
     // Papan kekunci komputer juga boleh digunakan di skrin PIN
@@ -3640,7 +3686,7 @@
         ],
         values: {},
         onSubmit: function(v, fin) {
-          if (!/^\d{4}$/.test(v.np)) { fin(); alert('PIN baharu mesti 4 digit nombor.'); return; }
+          if (!/^\d{6}$/.test(v.np)) { fin(); alert('PIN baharu mesti 6 digit nombor.'); return; }
           if (v.np !== v.np2) { fin(); alert('PIN baharu tidak sama.'); return; }
           rpc('changePin', [target, v.cur, v.np], function(r) {
             closeForm();
@@ -3794,7 +3840,7 @@
         case 'date': inp = '<input type="date" id="' + id + '" value="' + esc(v) + '">'; break;
         case 'time': inp = '<input type="time" id="' + id + '" value="' + esc(v) + '">'; break;
         case 'phone': inp = '<input type="tel" id="' + id + '" value="' + esc(v) + '"' + ph + '>'; break;
-        case 'pin': inp = '<input type="password" id="' + id + '" inputmode="numeric" pattern="[0-9]*" maxlength="4" autocomplete="off" style="letter-spacing:0.5em; font-size:1.2rem;">'; break;
+        case 'pin': inp = '<input type="password" id="' + id + '" inputmode="numeric" pattern="[0-9]*" maxlength="6" autocomplete="off" style="letter-spacing:0.5em; font-size:1.2rem;">'; break;
         case 'cat':
           var cl = KATEGORI.length ? KATEGORI.filter(function(c) { return c.kind !== 'Pendapatan'; }).map(function(c) { return c.name; }) : EXP_CATS;
           if (v && cl.indexOf(v) === -1) cl = [v].concat(cl);
@@ -4680,7 +4726,7 @@
 
     // ---------- SISTEM & SANDARAN ----------
     // Mesti sama dengan VERSI_CODE_ (Code.gs) dan VERSI_MODUL_ (Modul.gs)
-    var VERSI_UI = '2026-12-22d';
+    var VERSI_UI = '2026-12-23a';
     var bkData = null;
 
     function muatSandaran() {
@@ -6200,9 +6246,10 @@
       document.head.appendChild(s);
     }
     // Baca PDF dalam pelayar. cb(acara, bilBulan) ; acara kosong jika bukan format grid
+    // isEvalSupported: false MESTI kekal: menutup CVE-2024-4367 (PDF berniat jahat menjalankan kod) dalam PDF.js < 4.2.67
     function tkBacaGrid(file, cb) {
       tkMuatPdfJs(function() {
-        file.arrayBuffer().then(function(buf) { return pdfjsLib.getDocument({ data: buf }).promise; }).then(function(pdf) {
+        file.arrayBuffer().then(function(buf) { return pdfjsLib.getDocument({ data: buf, isEvalSupported: false }).promise; }).then(function(pdf) {
           var n = Math.min(pdf.numPages, 24), pages = [], i = 0;
           var next = function() {
             if (++i > n) { var ok = pages.filter(Boolean); cb(ok.length ? tkGridAcara(ok) : [], ok.length); return; }
