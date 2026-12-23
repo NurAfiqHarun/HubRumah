@@ -20,7 +20,7 @@
  * Lajur Sheet mengikut susunan medan; menyisip di tengah akan menyebabkan data lama tersalah lajur.
  */
 
-var VERSI_MODUL_ = '2026-12-23a';   // mesti sama dengan VERSI_CODE_ (Code.gs) dan VERSI_UI (Index.html)
+var VERSI_MODUL_ = '2026-12-23b';   // mesti sama dengan VERSI_CODE_ (Code.gs) dan VERSI_UI (Index.html)
 
 var EXP_CATS_ = ['Dapur', 'Anak', 'Bil', 'Kenderaan', 'Rumah', 'Makan Luar', 'Kesihatan', 'Pendidikan', 'Lain-lain'];
 var DAYS_MY_ = ['Isnin', 'Selasa', 'Rabu', 'Khamis', 'Jumaat', 'Sabtu', 'Ahad'];
@@ -805,8 +805,20 @@ function modSave(key, rec) {
   });
 }
 
+// Rekod automatik (gaji, berulang) yang sengaja dipadam: rujukannya disimpan supaya tidak dicipta semula.
+var PADAM_CFG_ = { name: 'Auto_Dipadam', headers: ['Rujukan', 'Dipadam_Pada', 'Oleh'], numeric: [], dateCols: [] };
+var AUTO_REF_RE_ = /^(GAJI|ULANG):/;
+function autoDipadam_() {
+  var m = {};
+  readRows_(PADAM_CFG_).forEach(function (r) { m[String(r[0])] = true; });
+  return m;
+}
 function modDelete(key, id) {
   return write_(function () {
+    if (key === 'belanja') {
+      var t = modFindObj_('belanja', id);
+      if (t && AUTO_REF_RE_.test(t.ref || '') && !autoDipadam_()[t.ref]) appendRow_(PADAM_CFG_, [t.ref, fmt_(new Date(), 'yyyy-MM-dd HH:mm'), CURRENT_WHO_ || '']);
+    }
     if (key === 'tugasan') { try { var o = modFindObj_(key, id); if (o && o.title) tgFeed_('taskDel', o.title); } catch (e) {} }
     return deleteById_(modCfg_(key), id);
   });
@@ -834,13 +846,15 @@ function modDone(key, id, done, date) {
   });
 }
 
-function billPaid(id, date, who, amount, account) {
+// due0: tarikh akhir yang dilihat pengguna semasa borang dibuka. Jika sudah berubah, bayaran itu telah direkod.
+function billPaid(id, date, who, amount, account, due0) {
   return write_(function () {
     var dkey = date ? normDate_(date, tz_()) : todayKey_();
     parseDateKey_(dkey);
     var sh = getSheet_(modCfg_('bil')), row = findRow_(sh, id);
     if (!row) throw new Error('Bil tidak dijumpai.');
     var o = modFindObj_('bil', id);
+    if (due0 != null && String(due0) !== String(o.due || '')) throw new Error('Bayaran bil ini sudah direkod atau bil telah dikemas kini. Semak tarikh akhir terkini dahulu.');
     var amt = amount === '' || amount == null ? Number(o.amount) || 0 : Number(amount);
     if (!isFinite(amt) || amt < 0) throw new Error('Jumlah tidak sah.');
     who = PIN_WHO_.indexOf(who) > -1 ? who : CURRENT_WHO_;
@@ -1861,7 +1875,7 @@ function berulangTarikh_(o, from, to, dates) {
 }
 // Masuk komitmen: perbelanjaan, atau pindahan ke akaun Simpanan (wang keluar daripada "boleh belanja")
 function berulangCommit_(per, txns) {
-  var save = {}, refs = {};
+  var save = {}, refs = {}, buang = autoDipadam_();
   modRows_('akaun').forEach(function (a) { if (a.kind === 'Simpanan') save[a.id] = 1; });
   txns.forEach(function (t) { if (t.ref) refs[t.ref] = true; });
   var out = [], dates = payDates_();
@@ -1869,6 +1883,7 @@ function berulangCommit_(per, txns) {
     if (o.active === 'Tidak') return;
     if (o.kind === 'Pindahan' && !save[o.toAccount]) return;
     berulangTarikh_(o, per.start < (o.since || per.start) ? o.since : per.start, per.end, dates).forEach(function (d) {
+      if (buang['ULANG:' + o.id + ':' + d]) return;   // sengaja dipadam: bukan lagi komitmen tempoh ini
       out.push({ title: o.title, amount: Number(o.amount) || 0, paid: refs['ULANG:' + o.id + ':' + d] ? Number(o.amount) || 0 : 0 });
     });
   });
@@ -1876,7 +1891,7 @@ function berulangCommit_(per, txns) {
 }
 function berulangRun_(dates, today) {
   var todo = function () {
-    var refs = {}, list = [];
+    var refs = autoDipadam_(), list = [];
     modRows_('belanja').forEach(function (t) { if (t.ref) refs[t.ref] = true; });
     modRows_('berulang').forEach(function (o) {
       if (o.active === 'Tidak' || !(Number(o.amount) > 0)) return;
@@ -2025,7 +2040,7 @@ function tgResit_(chatId, who, inGroup) {
   try {
     var ph = TG_PHOTO_[TG_PHOTO_.length - 1], f = tgApi_('getFile', { file_id: ph.file_id });
     if (!f.ok) throw new Error(f.description || 'getFile');
-    var blob = UrlFetchApp.fetch('https://api.telegram.org/file/bot' + prop_('TELEGRAM_BOT_TOKEN') + '/' + f.result.file_path).getBlob();
+    var blob = tgFetch_('/file/bot', '/' + f.result.file_path).getBlob();
     var b64 = Utilities.base64Encode(blob.getBytes()), r = parseReceipt_(ocrImage_(b64, 'image/jpeg'));
     var url = '';
     try { url = receiptFolder_().createFile(Utilities.newBlob(blob.getBytes(), 'image/jpeg', 'Resit ' + (r.date || todayKey_()) + ' ' + str_(r.store, 40).replace(/[\\\/:*?"<>|]/g, '_') + '.jpg')).getUrl(); } catch (e) {}
@@ -2036,7 +2051,7 @@ function tgResit_(chatId, who, inGroup) {
     return tgApi_('sendMessage', { chat_id: chatId, text: '🧾 ' + (r.store || 'Resit') + '\nRM ' + total.toFixed(2) + ' · ' + (r.date ? fmt_(parseDateKey_(r.date), 'dd/MM/yyyy') : 'hari ini') + ' · ' + cat + '\nBetul?',
       reply_markup: { inline_keyboard: [[{ text: '✅ Rekod', callback_data: 'rr:' + key }, { text: 'Batal', callback_data: 'rn:' + key }]] } });
   } catch (e2) {
-    return tgSend_(chatId, 'Resit tidak dapat dibaca (' + e2.message + '). Rekod dengan: /b <jumlah> <kedai>');
+    return tgSend_(chatId, 'Resit tidak dapat dibaca. Hantar semula gambar, atau rekod dengan: /b <jumlah> <kedai>');
   }
 }
 
@@ -4091,7 +4106,7 @@ function tgSendDigest_(chatId, who, shared) {
   DG_SHARED_ = !!shared;
   try {
     var blob = digestImage_(who);
-    var res = UrlFetchApp.fetch('https://api.telegram.org/bot' + prop_('TELEGRAM_BOT_TOKEN') + '/sendPhoto', {
+    var res = tgFetch_('/bot', '/sendPhoto', {
       method: 'post', muteHttpExceptions: true, payload: { chat_id: String(chatId), photo: blob }
     });
     var j = JSON.parse(res.getContentText());
@@ -4983,10 +4998,11 @@ function deleteVehicle(id) {
 // SANDARAN MINGGUAN SPREADSHEET
 // ==========================================
 // Salinan penuh Spreadsheet disimpan dalam folder Drive "Hub Rumah Tangga - Sandaran".
-// Hanya BACKUP_KEEP_ salinan terbaharu disimpan; yang lebih lama dibuang ke Sampah (boleh dipulihkan 30 hari).
+// 14 salinan harian terbaharu dan 8 salinan mingguan disimpan; yang lain dibuang ke Sampah (boleh dipulihkan 30 hari).
 // Pemulihan: buka salinan, kemudian tukar SPREADSHEET_ID dalam Script Properties kepada ID salinan tersebut.
 
-var BACKUP_KEEP_ = 8;
+var BACKUP_KEEP_ = 14;        // salinan harian terbaharu
+var BACKUP_KEEP_WK_ = 8;     // selepas itu, satu salinan bagi setiap minggu
 var BACKUP_PREFIX_ = 'Sandaran Hub ';
 
 function backupFolder_() {
@@ -5010,27 +5026,124 @@ function backupFiles_(folder) {
   return out;
 }
 
-// Simpan 'keep' terbaharu; pulangkan senarai yang perlu dibuang
-function pruneList_(files, keep) { return files.slice(keep); }
+// files: terbaharu dahulu. Simpan 'keep' terbaharu + satu (terbaharu) bagi setiap minggu; pulangkan senarai yang perlu dibuang.
+function pruneList_(files, keep, weeks) {
+  var seen = {}, n = 0;
+  return files.slice(keep).filter(function (f) {
+    var w = Math.floor(f.getDateCreated().getTime() / 604800000);
+    if (seen[w] || n >= weeks) return true;
+    seen[w] = true; n++;
+    return false;
+  });
+}
 
 function runBackup_() {
   var folder = backupFolder_();
   var src = DriveApp.getFileById(getSS_().getId());
   var copy = src.makeCopy(BACKUP_PREFIX_ + fmt_(new Date(), 'yyyy-MM-dd HHmm'), folder);
   var removed = 0;
-  pruneList_(backupFiles_(folder), BACKUP_KEEP_).forEach(function (f) { try { f.setTrashed(true); removed++; } catch (e) {} });
+  pruneList_(backupFiles_(folder), BACKUP_KEEP_, BACKUP_KEEP_WK_).forEach(function (f) { try { f.setTrashed(true); removed++; } catch (e) {} });
   PropertiesService.getScriptProperties().setProperty('LAST_BACKUP', fmt_(new Date(), "yyyy-MM-dd'T'HH:mm"));
   return { name: copy.getName(), url: copy.getUrl(), removed: removed };
 }
 
-// Dijalankan oleh pencetus mingguan. Jika gagal, pemilik dimaklumkan melalui e-mel.
+// ---------- Salinan gambar, resit dan dokumen ----------
+// Fail baharu disalin ke "Hub Rumah Tangga - Sandaran/Fail/<bahagian>". Fail yang sudah disalin tidak disalin semula
+// dan salinan tidak dibuang automatik. ID fail asal disimpan dalam keterangan (description) salinan.
+// BACKUP_FILES = { d: ID folder Fail, m: { folder: masa fail terakhir disalin }, g: { ID fail gagal: bilangan cubaan }, n, more, at }
+var BACKUP_DIRS_ = [['RECEIPT_FOLDER_ID', 'Resit'], ['DOCS_FOLDER_ID', 'Dokumen Penting'], ['KS_FOLDER_ID', 'Kesihatan'], ['KERETA_FOLDER_ID', 'Kenderaan'],
+  ['RM_FOLDER_ID', 'Selenggara'], ['RUMAH_FOLDER_ID', 'Diari Rumah'], ['TAKWIM_FOLDER_ID', 'Takwim'], ['RESEPI_FOLDER_ID', 'Resepi'], ['WISH_FOLDER_ID', 'Wishlist']];
+var BACKUP_FILES_MS_ = 210000;   // had masa setiap malam (had Apps Script ialah 6 minit); bakinya disambung malam berikutnya
+
+function backupState_() { try { return JSON.parse(prop_('BACKUP_FILES') || '{}') || {}; } catch (e) { return {}; } }
+
+function backupFail_() {
+  var t0 = Date.now(), P = PropertiesService.getScriptProperties(), st = backupState_(), root = null, n = 0, more = false;
+  if (st.d) { try { root = DriveApp.getFolderById(st.d); if (root.isTrashed()) root = null; } catch (e) { root = null; } }
+  if (!root) { root = backupFolder_().createFolder('Fail'); st = { d: root.getId() }; }
+  st.m = st.m || {}; st.g = st.g || {};
+  var simpan = function () { P.setProperty('BACKUP_FILES', JSON.stringify(st)); };
+  var salin = function (f, dest) {
+    var id = f.getId();
+    try { f.makeCopy(f.getName(), dest).setDescription('Salinan sandaran. ID asal: ' + id); delete st.g[id]; n++; }
+    catch (e) { st.g[id] = (st.g[id] || 0) + 1; console.error('salin fail', id, e); }
+  };
+  simpan();
+  BACKUP_DIRS_.forEach(function (d) {
+    if (more) return;
+    var id = prop_(d[0]), src = null, mark = st.m[d[0]] || 0, list = [], dest = null;
+    if (!id) return;
+    try { src = DriveApp.getFolderById(id); if (src.isTrashed()) return; } catch (e) { return; }
+    var it = mark ? src.searchFiles('modifiedDate >= "' + new Date(mark).toISOString().substring(0, 19) + '"') : src.getFiles();
+    while (it.hasNext()) { var f = it.next(), t = f.getLastUpdated().getTime(); if (t > mark && !f.isTrashed()) list.push({ f: f, t: t }); }
+    if (!list.length) return;
+    list.sort(function (a, b) { return a.t - b.t; });
+    var sub = root.getFoldersByName(d[1]);
+    dest = sub.hasNext() ? sub.next() : root.createFolder(d[1]);
+    for (var i = 0; i < list.length; i++) {
+      if (Date.now() - t0 > BACKUP_FILES_MS_) { more = true; return; }
+      salin(list[i].f, dest);
+      // tanda hanya apabila semua fail pada masa yang sama sudah disalin
+      if (i + 1 === list.length || list[i + 1].t > list[i].t) { st.m[d[0]] = list[i].t; simpan(); }
+    }
+  });
+  // Cuba semula fail yang gagal pada malam sebelumnya (sehingga 5 kali)
+  if (!more) Object.keys(st.g).forEach(function (id) {
+    if (st.g[id] >= 5 || Date.now() - t0 > BACKUP_FILES_MS_) return;
+    try { var f = DriveApp.getFileById(id); if (f.isTrashed()) delete st.g[id]; else salin(f, root); } catch (e) { delete st.g[id]; }
+  });
+  st.n = (st.n || 0) + n; st.more = more; st.at = fmt_(new Date(), "yyyy-MM-dd'T'HH:mm");
+  simpan();
+  return { copied: n, more: more, failed: Object.keys(st.g).length };
+}
+
+// ---------- Salinan di luar akaun Google ini (pilihan) ----------
+// BACKUP_EMAIL: alamat yang dipilih dalam app. Seminggu sekali data dihantar sebagai fail Excel.
+function backupEmel_() {
+  var to = prop_('BACKUP_EMAIL'), at = prop_('BACKUP_EMAIL_AT'), today = todayKey_();
+  if (!to || (at && diffDays_(at, today) < 7)) return false;
+  var blob = xlsxBlob_();
+  if (blob.getBytes().length > 20 * 1024 * 1024) throw new Error('Fail data melebihi 20 MB dan tidak dapat dihantar melalui e-mel.');
+  MailApp.sendEmail({ to: to, subject: 'Hub Rumah: salinan data ' + today, body: 'Salinan mingguan data Hub Rumah (Excel) dilampirkan. Simpan e-mel ini. Gambar dan dokumen tidak disertakan.\n\nUntuk berhenti: app > Lagi > Sistem & sandaran.', attachments: [blob] });
+  PropertiesService.getScriptProperties().setProperty('BACKUP_EMAIL_AT', today);
+  return true;
+}
+
+function setBackupEmail(email) {
+  return api_(function () {
+    var P = PropertiesService.getScriptProperties(), own = ownerEmail_(), old = prop_('BACKUP_EMAIL');
+    email = str_(email, 120).toLowerCase();
+    if (email && !/^[^\s@,;<>"]+@[^\s@,;<>"]+\.[^\s@,;<>"]+$/.test(email)) throw new Error('Alamat e-mel tidak sah.');
+    if (email && email === String(own || '').toLowerCase()) throw new Error('Guna alamat e-mel lain. Alamat ini ialah akaun Google yang sama dengan data asal.');
+    if (email === old) return { success: true, backup: backupStatus_() };
+    if (email) P.setProperty('BACKUP_EMAIL', email); else P.deleteProperty('BACKUP_EMAIL');
+    P.deleteProperty('BACKUP_EMAIL_AT');
+    try { MailApp.sendEmail(own, 'Hub Rumah: alamat salinan data ditukar', 'Alamat salinan data mingguan ' + (email ? 'ditetapkan kepada ' + email : 'dibuang') + ' oleh ' + CURRENT_WHO_ + '.\n\nJika bukan anda berdua, tukar PIN dan semak app > Lagi > Sistem & sandaran.'); } catch (e) { console.error('emel', e); }
+    return { success: true, backup: backupStatus_() };
+  });
+}
+
+// Dijalankan oleh pencetus setiap malam (nama lama dikekalkan supaya pencetus sedia ada terus berfungsi).
+// Jika mana-mana bahagian gagal, pemilik dimaklumkan melalui e-mel.
 function weeklyBackup(e) {
   if (!fromTriggerOrEditor_(e)) return;
-  try {
-    withLock_(60000, runBackup_);
-  } catch (e) {
-    try { MailApp.sendEmail(ownerEmail_(), 'Hub Rumah: sandaran mingguan GAGAL', 'Sandaran mingguan gagal: ' + e.message + '\n\nBuka app > Lagi > Sistem & sandaran > Sandar sekarang.'); } catch (e2) {}
+  var errs = [];
+  var cuba = function (nama, fn) { try { fn(); } catch (x) { errs.push(nama + ': ' + tapisRahsia_(x && x.message || x)); } };
+  cuba('Jadual harian', backupHarian_);
+  cuba('Data', function () { withLock_(60000, runBackup_); });
+  cuba('Salinan luar akaun', backupEmel_);
+  cuba('Gambar dan dokumen', backupFail_);   // di luar kunci: app boleh digunakan semasa fail disalin
+  if (errs.length) {
+    try { MailApp.sendEmail(ownerEmail_(), 'Hub Rumah: sandaran GAGAL', 'Bahagian ini gagal:\n' + errs.join('\n') + '\n\nBuka app > Lagi > Sistem & sandaran > Sandar sekarang.'); } catch (e2) {}
   }
+}
+
+// Sekali sahaja: tukar pencetus mingguan lama kepada harian
+function backupHarian_() {
+  if (prop_('BACKUP_DAILY')) return;
+  withLock_(5000, function () {
+    if (!PropertiesService.getScriptProperties().getProperty('BACKUP_DAILY') && backupTriggerActive_()) setBackupSchedule_(true);
+  }, true);
 }
 
 function backupTriggerActive_() {
@@ -5043,11 +5156,13 @@ function backupStatus_() {
   try { folder = backupFolder_(); files = backupFiles_(folder); } catch (e) {}
   var last = prop_('LAST_BACKUP');
   if (!last && files.length) last = fmt_(files[0].getDateCreated(), "yyyy-MM-dd'T'HH:mm");
-  return { on: backupTriggerActive_(), last: last, count: files.length, keep: BACKUP_KEEP_,
+  var bf = backupState_();
+  return { files: { n: bf.n || 0, more: !!bf.more, at: bf.at || '', failed: Object.keys(bf.g || {}).length }, mailTo: prop_('BACKUP_EMAIL') || '', mailAt: prop_('BACKUP_EMAIL_AT') || '',
+           on: backupTriggerActive_(), last: last, count: files.length, keep: BACKUP_KEEP_,
            folderUrl: folder ? folder.getUrl() : '', lastUrl: files.length ? files[0].getUrl() : '' };
 }
 
-function getBackupStatus() { return api_(function () { return { success: true, backup: backupStatus_() }; }); }
+function getBackupStatus() { return api_(function () { try { backupHarian_(); } catch (e) { console.error('sandaran harian', e); } return { success: true, backup: backupStatus_() }; }); }
 
 // Q4: senarai sandaran, pulihkan (selamat & boleh dibatalkan), muat turun Excel
 function backupList() {
@@ -5075,12 +5190,14 @@ function backupRestore(id) {
     return { success: true, from: pick.getName(), safe: safe.getName(), live: live.getName(), url: live.getUrl() };
   });
 }
+function xlsxBlob_() {
+  var r = UrlFetchApp.fetch('https://docs.google.com/spreadsheets/d/' + getSS_().getId() + '/export?format=xlsx', { headers: { Authorization: 'Bearer ' + ScriptApp.getOAuthToken() }, muteHttpExceptions: true });
+  if (r.getResponseCode() !== 200) throw new Error('Eksport gagal (' + r.getResponseCode() + ').');
+  return r.getBlob().setName('Hub Rumah Tangga ' + todayKey_() + '.xlsx');
+}
 function exportExcel() {
   return api_(function () {
-    var ss = getSS_(), url = 'https://docs.google.com/spreadsheets/d/' + ss.getId() + '/export?format=xlsx';
-    var r = UrlFetchApp.fetch(url, { headers: { Authorization: 'Bearer ' + ScriptApp.getOAuthToken() }, muteHttpExceptions: true });
-    if (r.getResponseCode() !== 200) throw new Error('Eksport gagal (' + r.getResponseCode() + ').');
-    var bytes = r.getBlob().getBytes();
+    var bytes = xlsxBlob_().getBytes();
     if (bytes.length > 25 * 1024 * 1024) throw new Error('Fail terlalu besar untuk dimuat turun melalui app. Buka Spreadsheet dan pilih Fail › Muat turun.');
     return { success: true, name: 'Hub Rumah Tangga ' + todayKey_() + '.xlsx', b64: Utilities.base64Encode(bytes) };
   });
@@ -5093,11 +5210,12 @@ function backupNow() {
   });
 }
 
-// Hidup/mati pencetus mingguan (Ahad, sekitar 3 pagi)
+// Hidup/mati pencetus harian (sekitar 3 pagi)
 function setBackupSchedule_(on) {
   try {
     ScriptApp.getProjectTriggers().forEach(function (t) { if (t.getHandlerFunction() === 'weeklyBackup') ScriptApp.deleteTrigger(t); });
-    if (on) ScriptApp.newTrigger('weeklyBackup').timeBased().onWeekDay(ScriptApp.WeekDay.SUNDAY).atHour(3).create();
+    if (on) ScriptApp.newTrigger('weeklyBackup').timeBased().everyDays(1).atHour(3).create();
+    PropertiesService.getScriptProperties().setProperty('BACKUP_DAILY', '1');
   } catch (e) {
     throw new Error('Tidak dapat mengubah pencetus: ' + e.message + '. Jalankan setupWeeklyBackup sekali dari editor.');
   }
@@ -5110,7 +5228,7 @@ function setBackupSchedule(on) {
   });
 }
 
-// Pilihan: jalankan dari editor untuk menghidupkan sandaran mingguan & buat sandaran pertama
+// Pilihan: jalankan dari editor untuk menghidupkan sandaran harian & buat sandaran pertama
 function setupWeeklyBackup() {
   if (!fromTriggerOrEditor_()) return { success: false, message: 'Hanya dari editor.' };
   setBackupSchedule_(true);
@@ -5156,14 +5274,17 @@ function semakSistem(versiUi) {
     if (rs.emailOn || rs.tgOn) add(ta === true, 'Ringkasan harian', ta ? 'Aktif, jam ' + rs.hour + ':00' : 'Pencetus tiada. Lagi > Peringatan Harian > tukar suis sekali.');
     else add('warn', 'Ringkasan harian', 'Semua saluran dimatikan');
     var bs = backupStatus_();
-    add(bs.on === true ? true : 'warn', 'Sandaran mingguan', bs.on ? 'Aktif (Ahad, 3 pagi)' : 'Tidak aktif. Hidupkan di bawah.');
+    add(bs.on === true ? true : 'warn', 'Sandaran harian', bs.on ? 'Aktif (setiap hari, 3 pagi)' : 'Tidak aktif. Hidupkan di bawah.');
 
     // 6. Umur sandaran terakhir
     if (!bs.last) add('warn', 'Sandaran terakhir', 'Belum pernah. Tekan "Sandar sekarang".');
     else {
       var age = diffDays_(bs.last.substring(0, 10), todayKey_());
-      add(age <= 8 ? true : 'warn', 'Sandaran terakhir', bs.last.replace('T', ' ') + ' (' + age + ' hari lalu), ' + bs.count + ' salinan');
+      add(age <= 2 ? true : 'warn', 'Sandaran terakhir', bs.last.replace('T', ' ') + ' (' + age + ' hari lalu), ' + bs.count + ' salinan');
     }
+
+    if (bs.files.failed) add('warn', 'Salinan gambar dan dokumen', bs.files.failed + ' fail tidak dapat disalin.');
+    add(bs.mailTo ? true : 'warn', 'Salinan luar akaun', bs.mailTo ? 'Setiap minggu ke ' + bs.mailTo : 'Belum ditetapkan. Isi alamat e-mel di bawah.');
 
     // 7. Zon masa
     var tw = tzWarnings_();
@@ -5278,7 +5399,7 @@ function ensureSalary_(dates, today) {
   var todo = function () {
     var src = modRows_('sumberGaji').filter(function (g) { return g.active !== 'Tidak' && Number(g.amount) > 0; });
     if (!src.length) return [];
-    var refs = {}, out = [];
+    var refs = autoDipadam_(), out = [];
     modRows_('belanja').forEach(function (t) { if (t.ref) refs[t.ref] = true; });
     src.forEach(function (g) {
       var since = g.since || today;
@@ -5574,7 +5695,8 @@ function txnSave(rec) {
 
 
 // Bayar ansuran: catat belanja + kurangkan baki hutang
-function hutangPaid(id, date, amount, account) {
+// lihat: 'lastPaid|balance' yang dilihat pengguna semasa borang dibuka
+function hutangPaid(id, date, amount, account, lihat) {
   return write_(function () {
     var dkey = date ? normDate_(date, tz_()) : todayKey_();
     parseDateKey_(dkey);
@@ -5582,6 +5704,7 @@ function hutangPaid(id, date, amount, account) {
     if (!row) throw new Error('Hutang tidak dijumpai.');
     var h = modFindObj_('hutang', id), amt = Number(amount) || Number(h.monthly) || 0;
     if (!(amt > 0)) throw new Error('Jumlah tidak sah.');
+    if (lihat != null && String(lihat) !== (h.lastPaid || '') + '|' + h.balance) throw new Error('Ansuran ini sudah direkod atau hutang telah dikemas kini. Semak baki terkini dahulu.');
     modInsert_('belanja', { date: dkey, amount: amt, category: 'Ansuran & Hutang', note: h.title, type: 'Perbelanjaan', pocket: 'Bersama',
                             who: CURRENT_WHO_, account: account || defaultAccount_(CURRENT_WHO_), ref: 'HUTANG:' + h.id + ':' + dkey.substring(0, 7) });
     if (h.balance !== '') h.balance = Math.max(0, r2_(Number(h.balance) - amt));
@@ -5599,10 +5722,16 @@ function hutangPaid(id, date, amount, account) {
 // Hanya dua sembang yang telah disambungkan (kod sekali guna dari app, selepas log masuk PIN) dilayan.
 // Script Properties: TELEGRAM_BOT_TOKEN (anda), TG_CHAT_SUAMI / TG_CHAT_ISTERI, TG_OFFSET, TG_BOT_USERNAME (automatik).
 
+// Satu-satunya tempat alamat Telegram dibina. Ralat asal tidak diteruskan kerana ia boleh mengandungi token.
+function tgFetch_(pra, laluan, opt) {
+  try { return UrlFetchApp.fetch('https://api.telegram.org' + pra + prop_('TELEGRAM_BOT_TOKEN') + laluan, opt || {}); }
+  catch (e) { throw new Error('Sambungan ke Telegram gagal. Cuba lagi sebentar.'); }
+}
+
 function tgApi_(method, payload) {
   var token = prop_('TELEGRAM_BOT_TOKEN');
   if (!token) throw new Error('TELEGRAM_BOT_TOKEN belum ditetapkan dalam Script Properties.');
-  var res = UrlFetchApp.fetch('https://api.telegram.org/bot' + token + '/' + method, {
+  var res = tgFetch_('/bot', '/' + method, {
     method: 'post', contentType: 'application/json', muteHttpExceptions: true, payload: JSON.stringify(payload || {})
   });
   var j = {};
@@ -5791,7 +5920,7 @@ function tgPollCore_() {
       offset = Math.max(offset, u.update_id + 1);
       props.setProperty('TG_OFFSET', String(offset));   // simpan dahulu: kegagalan satu mesej tidak diulang tanpa henti
       try { tgHandle_(u); count++; }
-      catch (err) { lastErr = String(err && err.message || err); props.setProperty('TG_LAST_ERROR', fmt_(new Date(), 'dd/MM HH:mm') + ' ' + lastErr); console.error('tg', err); }
+      catch (err) { lastErr = tapisRahsia_(err && err.message || err); props.setProperty('TG_LAST_ERROR', fmt_(new Date(), 'dd/MM HH:mm') + ' ' + lastErr); console.error('tg', err); }
     });
     TG_QUIET_ = false;
     props.setProperty('TG_LAST_POLL', fmt_(new Date(), 'dd/MM/yyyy HH:mm:ss'));
@@ -5814,7 +5943,7 @@ function telegramCheckNow() {
     return { success: true, tokenOk: !!me.ok, tokenError: me.ok ? '' : (me.description || ''),
              webhookUrl: wh.ok && wh.result ? wh.result.url : '', pending: wh.ok && wh.result ? wh.result.pending_update_count : null,
              trigger: tgPollActive_(), processed: res.count, error: res.error || '',
-             lastPoll: prop_('TG_LAST_POLL'), lastError: prop_('TG_LAST_ERROR'),
+             lastPoll: prop_('TG_LAST_POLL'), lastError: tapisRahsia_(prop_('TG_LAST_ERROR')),
              linked: { Suami: !!prop_('TG_CHAT_SUAMI'), Isteri: !!prop_('TG_CHAT_ISTERI') }, group: !!prop_('TG_GROUP') };
   });
 }
@@ -6044,13 +6173,13 @@ function tgKm_(chatId, who, arg) {
   try {
     var ph = TG_PHOTO_[TG_PHOTO_.length - 1], f = tgApi_('getFile', { file_id: ph.file_id });
     if (!f.ok) throw new Error(f.description || 'getFile');
-    var blob = UrlFetchApp.fetch('https://api.telegram.org/file/bot' + prop_('TELEGRAM_BOT_TOKEN') + '/' + f.result.file_path).getBlob();
+    var blob = tgFetch_('/file/bot', '/' + f.result.file_path).getBlob();
     var cands = kmCandidates_(ocrImage_(Utilities.base64Encode(blob.getBytes()), 'image/jpeg'), car.odometer);
     if (!cands.length) return tgSend_(chatId, 'Nombor odometer tidak dapat dibaca. Taip: /km 45230');
     return tgApi_('sendMessage', { chat_id: chatId, text: '📷 ' + car.name + ': tekan bacaan odometer yang betul' + (car.odometer !== '' ? ' (sebelum ini ' + kmFmt_(car.odometer) + ' km)' : ''),
       reply_markup: { inline_keyboard: [cands.map(function (n) { return { text: kmFmt_(n) + ' km', callback_data: 'km:' + car.id + ':' + n }; })] } });
   } catch (e) {
-    return tgSend_(chatId, 'Gambar tidak dapat dibaca (' + e.message + '). Taip: /km 45230');
+    return tgSend_(chatId, 'Gambar tidak dapat dibaca. Hantar semula, atau taip: /km 45230');
   }
 }
 
