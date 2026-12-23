@@ -23,7 +23,7 @@
 
 // Versi fail ini. Mesti sama dengan VERSI_MODUL_ (Modul.gs) dan VERSI_UI (Index.html).
 // "Semak sistem" dalam app akan memberi amaran jika ada fail yang tertinggal versi lama.
-var VERSI_CODE_ = '2026-12-22d';
+var VERSI_CODE_ = '2026-12-23a';
 
 function prop_(k) {
   var v = (PropertiesService.getScriptProperties().getProperty(k) || '').trim();
@@ -1181,18 +1181,22 @@ function parseEventText_(text) {
 }
 
 // ==========================================
-// PIN 4 DIGIT & SESI (disemak di pelayan)
+// PIN 6 DIGIT & SESI (disemak di pelayan)
 // ==========================================
-// Tetapan / tetapan semula PIN dari editor:
-//   Project Settings > Script Properties > tambah PIN_SUAMI = 1234 (atau PIN_ISTERI).
-//   Kali pertama app dibuka, PIN itu ditukar kepada bentuk hash dan nilai asal dipadam.
+// PIN lalai 123456 dipasang SEKALI semasa naik taraf kepada 6 digit. Ia hanya boleh digunakan untuk mencipta
+// PIN sendiri (tiada data boleh dibuka dengannya) dan tamat selepas PIN_LALAI_JAM_ jam.
+// Tetapan semula PIN dari editor:
+//   Project Settings > Script Properties > tambah PIN_SUAMI (atau PIN_ISTERI) = 6 digit.
+//   Kali berikutnya app dibuka, PIN itu ditukar kepada bentuk hash dan nilai asal dipadam.
 //   Semua peranti orang tersebut akan diminta PIN baharu.
-// Sesi diingat 30 hari bagi setiap peranti. 5 PIN salah = kunci 15 minit (e-mel kepada pemilik).
-// 3 kali dikunci dalam sehari = kunci 24 jam.
+// Sesi diingat 30 hari bagi setiap peranti. Kiraan PIN salah berasingan bagi setiap orang dan TIDAK luput:
+//   5 salah berturut-turut = kunci 15 minit; 15 salah sehari = kunci 24 jam. Setiap kunci dimaklumkan melalui e-mel.
+// Terkunci? Jalankan bukaKunciPin() dari editor.
 
 var PIN_WHO_ = ['Suami', 'Isteri'];
 var SESSION_DAYS_ = 30;
-var PIN_MAX_FAIL_ = 5, PIN_LOCK_MIN_ = 15, PIN_LOCKS_PER_DAY_ = 3;
+var PIN_RE_ = /^\d{6}$/, PIN_LALAI_ = '123456', PIN_LALAI_JAM_ = 48;
+var PIN_MAX_FAIL_ = 5, PIN_LOCK_MIN_ = 15, PIN_MAX_DAY_ = 15;
 
 function props_() { return PropertiesService.getScriptProperties(); }
 
@@ -1208,26 +1212,81 @@ function pinSalt_() {
 }
 function pinHash_(who, pin) { return sha_(pinSalt_() + ':' + who + ':' + pin); }
 
-// PIN biasa dalam Script Properties (PIN_SUAMI / PIN_ISTERI) -> hash, dan semua sesi orang itu ditamatkan
+function pinKey_(kind, who) { return 'PIN_' + kind + '_' + who.toUpperCase(); }   // HASH | VER | TEMP | FAIL
+
+// Simpan PIN baharu: semua sesi orang itu ditamatkan dan kunci cubaan dibuang. PIN lalai = sementara.
+function pinSet_(who, pin) {
+  var p = props_();
+  p.setProperty(pinKey_('HASH', who), pinHash_(who, pin));
+  p.setProperty(pinKey_('VER', who), Utilities.getUuid());
+  p.deleteProperty(pinKey_('FAIL', who));
+  if (pin === PIN_LALAI_) p.setProperty(pinKey_('TEMP', who), String(Date.now() + PIN_LALAI_JAM_ * 3600000));
+  else p.deleteProperty(pinKey_('TEMP', who));
+}
+
+// 1. PIN biasa dalam Script Properties (PIN_SUAMI / PIN_ISTERI) -> hash.
+// 2. Sekali sahaja: PIN 4 digit lama digantikan dengan PIN lalai 6 digit.
 function migratePins_() {
   var p = props_();
-  PIN_WHO_.forEach(function (w) {
-    var key = 'PIN_' + w.toUpperCase(), raw = String(p.getProperty(key) || '').trim();
-    if (!raw) return;
-    if (/^\d{4}$/.test(raw)) {
-      p.setProperty('PIN_HASH_' + w.toUpperCase(), pinHash_(w, raw));
-      p.setProperty('PIN_VER_' + w.toUpperCase(), Utilities.getUuid());
-    }
-    p.deleteProperty(key);
+  var perlu = function () { return !p.getProperty('PIN_V6') || PIN_WHO_.some(function (w) { return p.getProperty('PIN_' + w.toUpperCase()); }); };
+  if (!perlu()) return;
+  withLock_(10000, function () {
+    if (!perlu()) return;
+    var naik = !p.getProperty('PIN_V6');
+    PIN_WHO_.forEach(function (w) {
+      var key = 'PIN_' + w.toUpperCase(), raw = String(p.getProperty(key) || '').trim();
+      if (PIN_RE_.test(raw)) pinSet_(w, raw);
+      else if (naik) pinSet_(w, PIN_LALAI_);
+      if (raw) p.deleteProperty(key);
+    });
+    if (naik) p.setProperty('PIN_V6', '1');
   });
 }
 
-function pinConfigured_(who) { return !!props_().getProperty('PIN_HASH_' + who.toUpperCase()); }
-function pinVer_(who) { return props_().getProperty('PIN_VER_' + who.toUpperCase()) || '0'; }
+function pinConfigured_(who) { return !!props_().getProperty(pinKey_('HASH', who)); }
+function pinVer_(who) { return props_().getProperty(pinKey_('VER', who)) || '0'; }
+function pinTemp_(who) { return Number(props_().getProperty(pinKey_('TEMP', who)) || 0); }   // masa tamat PIN lalai; 0 = PIN sendiri
+function pinLemah_(pin) { return /^(\d)\1+$/.test(pin) || '01234567890'.indexOf(pin) > -1 || '09876543210'.indexOf(pin) > -1; }
 
-function lockLeftSec_() {
-  var until = Math.max(Number(CacheService.getScriptCache().get('pin_lock') || 0), Number(props_().getProperty('PIN_LOCK_UNTIL') || 0));
-  return Math.max(0, Math.ceil((until - Date.now()) / 1000));
+// ---------- Kiraan PIN salah (login dan tukar PIN) ----------
+function pinFail_(who) {
+  var o = {};
+  try { o = JSON.parse(props_().getProperty(pinKey_('FAIL', who)) || '{}') || {}; } catch (e) { o = {}; }
+  if (o.d !== todayKey_()) { o.d = todayKey_(); o.n = 0; }
+  return { d: o.d, n: Number(o.n) || 0, c: Number(o.c) || 0, u: Number(o.u) || 0 };   // hari, salah hari ini, berturut-turut, kunci hingga
+}
+function lockLeftSec_(who) { return Math.max(0, Math.ceil((pinFail_(who).u - Date.now()) / 1000)); }
+function pinKunciTeks_(sec) { return sec >= 5400 ? Math.ceil(sec / 3600) + ' jam' : Math.ceil(sec / 60) + ' minit'; }
+
+// Semak PIN dengan had cubaan. Mesti dipanggil di dalam withLock_. Pulangkan null jika betul, atau jawapan ralat.
+function pinSemak_(who, pin) {
+  var left = lockLeftSec_(who);
+  if (left > 0) return { success: false, lockSec: left, message: 'Terlalu banyak PIN salah. Cuba lagi dalam ' + pinKunciTeks_(left) + '.' };
+  var key = pinKey_('FAIL', who), o = pinFail_(who);
+  if (PIN_RE_.test(String(pin)) && pinHash_(who, String(pin)) === props_().getProperty(pinKey_('HASH', who))) {
+    if (o.c || o.u) { o.c = 0; o.u = 0; props_().setProperty(key, JSON.stringify(o)); }   // jumlah harian dikekalkan
+    return null;
+  }
+  o.n++; o.c++;
+  var mins = o.n >= PIN_MAX_DAY_ ? 24 * 60 : o.c >= PIN_MAX_FAIL_ ? PIN_LOCK_MIN_ : 0;
+  if (mins) { o.c = 0; o.u = Date.now() + mins * 60000; }
+  props_().setProperty(key, JSON.stringify(o));
+  if (!mins) return { success: false, message: 'PIN salah. ' + Math.min(PIN_MAX_FAIL_ - o.c, PIN_MAX_DAY_ - o.n) + ' cubaan lagi.' };
+  try {
+    MailApp.sendEmail(ownerEmail_(), 'Hub Rumah: PIN ' + who + ' salah ' + o.n + ' kali hari ini',
+      'PIN ' + who + ' dimasukkan dengan salah ' + o.n + ' kali hari ini. Cubaan terakhir: ' + fmt_(new Date(), 'dd/MM/yyyy HH:mm') + '.\n' +
+      'Log masuk ' + who + ' dikunci ' + pinKunciTeks_(mins * 60) + '. Peranti yang sudah log masuk tidak terjejas.\n\n' +
+      'Jika ini bukan anda atau pasangan, semak siapa yang ada URL app dan tukar PIN (Lagi > PIN).\n' +
+      'Untuk membuka kunci: jalankan bukaKunciPin dari editor Apps Script.');
+  } catch (e) {}
+  return { success: false, lockSec: mins * 60, message: 'Terlalu banyak PIN salah. Log masuk ' + who + ' dikunci ' + pinKunciTeks_(mins * 60) + '.' };
+}
+
+// Jalankan dari editor untuk membuka kunci PIN kedua-dua orang
+function bukaKunciPin() {
+  if (!fromTriggerOrEditor_()) return { success: false, message: 'Hanya dari editor.' };
+  PIN_WHO_.forEach(function (w) { props_().deleteProperty(pinKey_('FAIL', w)); });
+  return { success: true };
 }
 
 function sessionKey_(token) { return 'SES_' + sha_(String(token)).substring(0, 40); }
@@ -1254,7 +1313,7 @@ function readSession_(token) {
 function pruneSessions_() {
   var all = props_().getProperties(), now = Date.now();
   Object.keys(all).forEach(function (k) {
-    if (k.indexOf('PIN_LOCKS_') === 0 && k !== 'PIN_LOCKS_' + todayKey_()) { props_().deleteProperty(k); return; }
+    if (k.indexOf('PIN_LOCK') === 0) { props_().deleteProperty(k); return; }   // kunci versi lama
     if (k.indexOf('SES_') !== 0) return;
     try { var s = JSON.parse(all[k]); if (s.x < now || s.v !== pinVer_(s.w)) props_().deleteProperty(k); } catch (e) { props_().deleteProperty(k); }
   });
@@ -1264,46 +1323,23 @@ function pruneSessions_() {
 
 function authStatus() {
   try { migratePins_(); } catch (e) {}
-  var conf = {};
-  PIN_WHO_.forEach(function (w) { conf[w] = pinConfigured_(w); });
-  return { success: true, configured: conf, lockSec: lockLeftSec_() };
+  var conf = {}, locks = {};
+  PIN_WHO_.forEach(function (w) { conf[w] = pinConfigured_(w); locks[w] = lockLeftSec_(w); });
+  return { success: true, configured: conf, locks: locks };
 }
 
 function login(who, pin, dev) {
   return withLock_(10000, function () {
     migratePins_();
     if (PIN_WHO_.indexOf(who) === -1) return { success: false, message: 'Pilih Suami atau Isteri.' };
-    var left = lockLeftSec_();
-    if (left > 0) return { success: false, lockSec: left, message: 'Terlalu banyak PIN salah. Cuba lagi dalam ' + Math.ceil(left / 60) + ' minit.' };
-    if (!pinConfigured_(who)) return { success: false, message: 'PIN ' + who + ' belum ditetapkan. Tetapkan PIN_' + who.toUpperCase() + ' dalam Script Properties.' };
-
-    var ok = /^\d{4}$/.test(String(pin)) && pinHash_(who, String(pin)) === props_().getProperty('PIN_HASH_' + who.toUpperCase());
-    var cache = CacheService.getScriptCache();
-    if (!ok) {
-      var fails = Number(cache.get('pin_fail') || 0) + 1;
-      cache.put('pin_fail', String(fails), PIN_LOCK_MIN_ * 60);
-      if (fails >= PIN_MAX_FAIL_) {
-        cache.remove('pin_fail');
-        var dayKey = 'PIN_LOCKS_' + todayKey_(), n = Number(props_().getProperty(dayKey) || 0) + 1;
-        props_().setProperty(dayKey, String(n));
-        var mins = n >= PIN_LOCKS_PER_DAY_ ? 24 * 60 : PIN_LOCK_MIN_;
-        var until = Date.now() + mins * 60000;
-        cache.put('pin_lock', String(until), Math.min(21600, mins * 60));
-        if (mins > PIN_LOCK_MIN_) props_().setProperty('PIN_LOCK_UNTIL', String(until));
-        try {
-          MailApp.sendEmail(ownerEmail_(), 'Hub Rumah: PIN salah ' + PIN_MAX_FAIL_ + ' kali',
-            'Seseorang memasukkan PIN salah ' + PIN_MAX_FAIL_ + ' kali (cubaan terakhir sebagai ' + who + ') pada ' +
-            fmt_(new Date(), 'dd/MM/yyyy HH:mm') + '.\nLog masuk dikunci ' + (mins >= 60 ? (mins / 60) + ' jam' : mins + ' minit') + '.\n\n' +
-            'Jika ini bukan anda atau isteri, tukar PIN (Lagi > PIN) dan semak siapa yang ada URL app.');
-        } catch (e) {}
-        return { success: false, lockSec: mins * 60, message: 'PIN salah ' + PIN_MAX_FAIL_ + ' kali. Log masuk dikunci ' + (mins >= 60 ? (mins / 60) + ' jam.' : mins + ' minit.') };
-      }
-      return { success: false, message: 'PIN salah. ' + (PIN_MAX_FAIL_ - fails) + ' cubaan lagi.' };
-    }
-    cache.remove('pin_fail');
+    if (!pinConfigured_(who)) return { success: false, message: 'PIN ' + who + ' belum ditetapkan. Tetapkan PIN_' + who.toUpperCase() + ' (6 digit) dalam Script Properties.' };
+    var temp = pinTemp_(who);
+    if (temp && temp < Date.now()) return { success: false, message: 'PIN lalai ' + who + ' sudah tamat. Tetapkan PIN_' + who.toUpperCase() + ' (6 digit) dalam Script Properties.' };
+    var salah = pinSemak_(who, pin);
+    if (salah) return salah;
     try { pruneSessions_(); } catch (e) {}
     var ses = newSession_(who, dev);
-    return { success: true, token: ses.token, exp: ses.exp, who: who };
+    return { success: true, token: ses.token, exp: ses.exp, who: who, mustChange: !!temp };
   });
 }
 
@@ -1344,19 +1380,37 @@ function logout(token) {
   return { success: true };
 }
 
-// Fungsi yang TIDAK boleh dipanggil melalui rpcCall (editor / pencetus / tanpa sesi sahaja)
-var RPC_DENY_ = { doGet: 1, rpcCall: 1, login: 1, logout: 1, authStatus: 1, setupProperties: 1, fixSheetFormats: 1,
-  setupDailyReminder: 1, setupWeeklyBackup: 1, sendDailyDigest: 1, weeklyBackup: 1, telegramPoll: 1, telegramSetupEditor: 1 };
+// SENARAI PUTIH: hanya fungsi di bawah boleh dipanggil oleh app melalui rpcCall. Fungsi lain, termasuk fungsi
+// terbina JavaScript seperti eval, ditolak. Fungsi pelayan baharu yang dipanggil oleh Index.html MESTI ditambah di sini.
+var RPC_ALLOW_ = {};
+[
+  'addSharedEvent addWishlist akaunSemak backupList backupNow backupRestore bilData billPaid budgetAnalytics budgetSummary',
+  'changePin dapurBeli dapurData dapurDelete dapurHad dapurHantar dapurRekod dapurSave dapurSelesai dapurSet deleteSharedEvent',
+  'deleteVehicle deleteWishlist dokData dokFail dokFailPadam dokPerbaharui exportExcel fetchDashboard fetchEvents fetchLog',
+  'fetchWishlist fotoAmbil fotoSimpan getBackupStatus getReminderSettings getSchema getSolat hariIniData hiTunda hutangPaid',
+  'importRecipe kadBayar kenderaanData kenderaanTemplat keretaFoto keretaFotoGet keretaKm keretaKmScan keretaPerbaharui',
+  'kesihatanData laukData laukGuna laukStatus logActivity menuToShopping migrateVehicles migrateWishlistTasks modDelete modDone',
+  'modList modSave parseEventWithOCR periodicDone rawatanFail rawatanFailPadam rawatanPadam rawatanSimpan rdData rdDuplikat rdFoto',
+  'rdFotoPadam rdGambar rdPadam rdProfilSimpan rdSimpan recipeMatch recipeToShopping resepiData resepiFav resepiMasak rmData rmFoto',
+  'rmFotoGet rmRosakStatus rmSiap rmTemplat rmUpload saveReceipt saveReminderSettings scanReceipt searchAll sekolahData',
+  'sekolahSelesai semakKalendar semakSistem sendDigestNow sesiSenarai sesiTamat setBackupSchedule setSolatZone setTemaRingkasan',
+  'tabungData tabungKeluar tabungSimpan takwimFail takwimSave takwimScan tarikhList telegramCheckNow telegramGroupSettings',
+  'telegramGroupUnlink telegramPairCode telegramSetup telegramStatus telegramUnlink temujanjiPadam temujanjiSimpan tgNotif',
+  'toggleWishlistStatus tugasLangkah tugasLangkau tugasSiap tugasTabung tugasTambahBanyak tugasTemplat txnSave updateSharedEvent',
+  'updateWishlist uploadDokumen uploadReceipt vaksinTanda vaksinTandaBanyak wlBatal wlBeli wlData wlTabung'
+].join(' ').split(' ').forEach(function (n) { RPC_ALLOW_[n] = true; });
 
 // Pintu masuk tunggal untuk app: sahkan sesi, kemudian jalankan fungsi yang diminta.
 function rpcCall(token, name, args) {
   var s = readSession_(token);
   if (!s) return { success: false, auth: true, message: 'Sesi tamat. Sila masukkan PIN.' };
   name = String(name || '');
-  var fn = globalThis[name];
-  if (!/^[A-Za-z][A-Za-z0-9]*$/.test(name) || RPC_DENY_[name] || typeof fn !== 'function') {
+  if (RPC_ALLOW_[name] !== true || typeof globalThis[name] !== 'function') {
     return { success: false, message: 'Fungsi tidak dibenarkan: ' + name };
   }
+  // PIN lalai: tiada apa-apa boleh dibuka sehingga PIN sendiri dicipta
+  if (name !== 'changePin' && pinTemp_(s.w)) return { success: false, auth: true, message: 'Cipta PIN baharu dahulu.' };
+  var fn = globalThis[name];
   AUTH_OK_ = true;
   CURRENT_WHO_ = s.w;
   CURRENT_SES_ = sessionKey_(token);
@@ -1367,20 +1421,25 @@ function rpcCall(token, name, args) {
 // Identiti log masuk semasa (untuk paparan)
 function whoAmI() { return api_(function () { return { success: true, who: CURRENT_WHO_ }; }); }
 
-// Tukar PIN sendiri atau pasangan. Perlu PIN semasa ORANG YANG LOG MASUK.
+// Tukar PIN sendiri atau pasangan. Perlu PIN semasa ORANG YANG LOG MASUK (had cubaan sama seperti log masuk).
 function changePin(target, currentPin, newPin) {
   return api_(function () {
-    if (PIN_WHO_.indexOf(target) === -1) throw new Error('Sasaran tidak sah.');
-    if (pinHash_(CURRENT_WHO_, String(currentPin)) !== props_().getProperty('PIN_HASH_' + CURRENT_WHO_.toUpperCase())) throw new Error('PIN semasa anda salah.');
-    if (!/^\d{4}$/.test(String(newPin))) throw new Error('PIN baharu mesti 4 digit nombor.');
-    if (/^(\d)\1{3}$/.test(newPin) || newPin === '1234' || newPin === '0000') throw new Error('PIN terlalu mudah diteka. Pilih PIN lain.');
-    props_().setProperty('PIN_HASH_' + target.toUpperCase(), pinHash_(target, String(newPin)));
-    props_().setProperty('PIN_VER_' + target.toUpperCase(), Utilities.getUuid());   // semua peranti sasaran perlu log masuk semula
-    var out = { success: true, target: target };
-    if (target === CURRENT_WHO_) { var ses = newSession_(target); out.token = ses.token; out.exp = ses.exp; }
-    return out;
+    return withLock_(10000, function () {
+      if (PIN_WHO_.indexOf(target) === -1) throw new Error('Sasaran tidak sah.');
+      newPin = String(newPin);
+      if (!PIN_RE_.test(newPin)) throw new Error('PIN baharu mesti 6 digit nombor.');
+      if (pinLemah_(newPin)) throw new Error('PIN terlalu mudah diteka. Pilih PIN lain.');
+      if (pinTemp_(CURRENT_WHO_) && target !== CURRENT_WHO_) throw new Error('Cipta PIN anda sendiri dahulu.');
+      var salah = pinSemak_(CURRENT_WHO_, currentPin);
+      if (salah) return salah;
+      pinSet_(target, newPin);   // semua peranti sasaran perlu log masuk semula
+      var out = { success: true, target: target };
+      if (target === CURRENT_WHO_) { var ses = newSession_(target, currentDev_()); out.token = ses.token; out.exp = ses.exp; }
+      return out;
+    });
   });
 }
+function currentDev_() { try { return JSON.parse(props_().getProperty(CURRENT_SES_)).d || ''; } catch (e) { return ''; } }
 
 // ---------- Pengesahan pencetus & editor ----------
 // Fungsi pencetus (sendDailyDigest, weeklyBackup) juga awam; pastikan ia dipanggil oleh pencetus sebenar

@@ -20,7 +20,7 @@
  * Lajur Sheet mengikut susunan medan; menyisip di tengah akan menyebabkan data lama tersalah lajur.
  */
 
-var VERSI_MODUL_ = '2026-12-22d';   // mesti sama dengan VERSI_CODE_ (Code.gs) dan VERSI_UI (Index.html)
+var VERSI_MODUL_ = '2026-12-23a';   // mesti sama dengan VERSI_CODE_ (Code.gs) dan VERSI_UI (Index.html)
 
 var EXP_CATS_ = ['Dapur', 'Anak', 'Bil', 'Kenderaan', 'Rumah', 'Makan Luar', 'Kesihatan', 'Pendidikan', 'Lain-lain'];
 var DAYS_MY_ = ['Isnin', 'Selasa', 'Rabu', 'Khamis', 'Jumaat', 'Sabtu', 'Ahad'];
@@ -5134,7 +5134,7 @@ function semakSistem(versiUi) {
 
     // 1b. PIN
     PIN_WHO_.forEach(function (w) {
-      add(pinConfigured_(w) ? true : 'warn', 'PIN ' + w, pinConfigured_(w) ? 'Ditetapkan' : 'Belum. Tetapkan PIN_' + w.toUpperCase() + ' dalam Script Properties.');
+      add(pinConfigured_(w) && !pinTemp_(w) ? true : 'warn', 'PIN ' + w, pinTemp_(w) ? 'Masih PIN lalai. ' + w + ' perlu log masuk dan mencipta PIN sendiri.' : pinConfigured_(w) ? 'Ditetapkan' : 'Belum. Tetapkan PIN_' + w.toUpperCase() + ' dalam Script Properties.');
     });
 
     // 2. Spreadsheet
