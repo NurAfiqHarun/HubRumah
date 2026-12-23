@@ -23,7 +23,7 @@
 
 // Versi fail ini. Mesti sama dengan VERSI_MODUL_ (Modul.gs) dan VERSI_UI (Index.html).
 // "Semak sistem" dalam app akan memberi amaran jika ada fail yang tertinggal versi lama.
-var VERSI_CODE_ = '2026-12-23a';
+var VERSI_CODE_ = '2026-12-23b';
 
 function prop_(k) {
   var v = (PropertiesService.getScriptProperties().getProperty(k) || '').trim();
@@ -91,8 +91,13 @@ function api_(fn) {
   try {
     return fn();
   } catch (e) {
-    return { success: false, message: String(e && e.message ? e.message : e) };
+    return { success: false, message: tapisRahsia_(e && e.message ? e.message : e) };
   }
+}
+
+// Mesej ralat Google boleh mengandungi alamat penuh permintaan, termasuk token bot. Buang sebelum dipapar atau disimpan.
+function tapisRahsia_(s) {
+  return String(s == null ? '' : s).replace(/bot\d+:[A-Za-z0-9_-]+/g, 'bot***').replace(/\d{6,}:[A-Za-z0-9_-]{25,}/g, '***');
 }
 
 // Kunci skrip yang sedar akan sarangan: jika larian ini sudah memegang kunci (cth. dalam write_),
@@ -110,9 +115,12 @@ function withLock_(ms, fn, tryOnly) {
 function write_(fn) {
   return api_(function () {
     var top = LOCK_DEPTH_ === 0, r = withLock_(15000, fn);
-    if (top && typeof BJ_DIRTY_ !== 'undefined' && BJ_DIRTY_) { BJ_DIRTY_ = false; try { hadCheck_(); } catch (e) { console.error('hadCheck', e); } }
+    if (top) selepasTulis_();
     return r;
   });
+}
+function selepasTulis_() {
+  if (typeof BJ_DIRTY_ !== 'undefined' && BJ_DIRTY_) { BJ_DIRTY_ = false; try { hadCheck_(); } catch (e) { console.error('hadCheck', e); } }
 }
 
 function str_(v, max) {
@@ -1393,15 +1401,39 @@ var RPC_ALLOW_ = {};
   'modList modSave parseEventWithOCR periodicDone rawatanFail rawatanFailPadam rawatanPadam rawatanSimpan rdData rdDuplikat rdFoto',
   'rdFotoPadam rdGambar rdPadam rdProfilSimpan rdSimpan recipeMatch recipeToShopping resepiData resepiFav resepiMasak rmData rmFoto',
   'rmFotoGet rmRosakStatus rmSiap rmTemplat rmUpload saveReceipt saveReminderSettings scanReceipt searchAll sekolahData',
-  'sekolahSelesai semakKalendar semakSistem sendDigestNow sesiSenarai sesiTamat setBackupSchedule setSolatZone setTemaRingkasan',
+  'sekolahSelesai semakKalendar semakSistem sendDigestNow sesiSenarai sesiTamat setBackupEmail setBackupSchedule setSolatZone setTemaRingkasan',
   'tabungData tabungKeluar tabungSimpan takwimFail takwimSave takwimScan tarikhList telegramCheckNow telegramGroupSettings',
   'telegramGroupUnlink telegramPairCode telegramSetup telegramStatus telegramUnlink temujanjiPadam temujanjiSimpan tgNotif',
   'toggleWishlistStatus tugasLangkah tugasLangkau tugasSiap tugasTabung tugasTambahBanyak tugasTemplat txnSave updateSharedEvent',
   'updateWishlist uploadDokumen uploadReceipt vaksinTanda vaksinTandaBanyak wlBatal wlBeli wlData wlTabung'
 ].join(' ').split(' ').forEach(function (n) { RPC_ALLOW_[n] = true; });
 
+// Fungsi yang merekod wang atau menambah rekod: app menghantar kod unik (rid) bagi setiap permintaan.
+// Permintaan yang diulang dengan kod sama (sambungan lambat, Refresh) mendapat jawapan asal dan tidak direkod sekali lagi.
+var RPC_SEKALI_ = {};
+('billPaid hutangPaid kadBayar tabungSimpan tabungKeluar txnSave modSave periodicDone rmSiap wlBeli tugasSiap dapurSelesai ' +
+ 'keretaPerbaharui dokPerbaharui rawatanSimpan').split(' ').forEach(function (n) { RPC_SEKALI_[n] = true; });
+
+function sekali_(rid, fn) {
+  var ck = 'rid:' + CURRENT_WHO_ + ':' + rid, cache = CacheService.getScriptCache(), out;
+  try {
+    out = withLock_(25000, function () {
+      var ada = cache.get(ck);
+      if (ada) { var o = JSON.parse(ada); o.ulang = true; return o; }
+      var r = fn();
+      if (r && r.success) { try { SpreadsheetApp.flush(); cache.put(ck, JSON.stringify(r), 1800); } catch (e) { console.error('rid', e); } }
+      return r;
+    });
+  } catch (e) {
+    // sibuk: app menyimpan kod yang sama untuk cubaan seterusnya
+    return { success: false, sibuk: true, message: 'Pelayan sibuk. Cuba lagi sebentar. (' + tapisRahsia_(e && e.message || e) + ')' };
+  }
+  selepasTulis_();
+  return out;
+}
+
 // Pintu masuk tunggal untuk app: sahkan sesi, kemudian jalankan fungsi yang diminta.
-function rpcCall(token, name, args) {
+function rpcCall(token, name, args, rid) {
   var s = readSession_(token);
   if (!s) return { success: false, auth: true, message: 'Sesi tamat. Sila masukkan PIN.' };
   name = String(name || '');
@@ -1414,7 +1446,8 @@ function rpcCall(token, name, args) {
   AUTH_OK_ = true;
   CURRENT_WHO_ = s.w;
   CURRENT_SES_ = sessionKey_(token);
-  try { return fn.apply(null, Array.isArray(args) ? args : []); }
+  var jalan = function () { return fn.apply(null, Array.isArray(args) ? args : []); };
+  try { return RPC_SEKALI_[name] === true && /^[a-z0-9]{10,40}$/.test(String(rid || '')) ? sekali_(String(rid), jalan) : jalan(); }
   finally { AUTH_OK_ = false; CURRENT_WHO_ = ''; CURRENT_SES_ = ''; }
 }
 

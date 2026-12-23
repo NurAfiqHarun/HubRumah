@@ -1398,8 +1398,8 @@
         <h3 class="card-title">Sistem &amp; sandaran <span id="versiLabel" style="font-size:0.78rem; font-weight:600; color:var(--muted);"></span></h3>
         <div class="switch-row">
           <div>
-            <div class="switch-label">Sandaran mingguan</div>
-            <div class="switch-sub" id="bkSub">Salinan penuh Spreadsheet setiap Ahad, 3 pagi. 8 salinan terakhir disimpan.</div>
+            <div class="switch-label">Sandaran harian</div>
+            <div class="switch-sub" id="bkSub">Setiap hari, 3 pagi: Spreadsheet, gambar, resit dan dokumen. Disimpan 14 salinan harian dan 8 mingguan.</div>
           </div>
           <label class="switch"><input type="checkbox" id="bkOn" onchange="tukarSandaran(this.checked)"><span class="slider"></span></label>
         </div>
@@ -1408,6 +1408,14 @@
           <button class="btn btn-edit" id="btnBackupNow" onclick="sandarSekarang()">Sandar sekarang</button>
           <a class="btn btn-edit" id="bkFolder" href="#" target="_blank" rel="noopener noreferrer" style="display:none;">Buka folder sandaran</a>
           <button class="btn btn-edit" onclick="semakSistem()">Semak sistem</button>
+        </div>
+        <div class="form-group" style="margin-top:14px;">
+          <label for="bkEmel">Salinan di luar akaun Google ini</label>
+          <div style="display:flex; gap:8px;">
+            <input type="email" id="bkEmel" autocomplete="off" autocapitalize="none" maxlength="120" placeholder="alamat e-mel lain" style="flex:1; min-width:0;">
+            <button class="btn btn-edit" id="btnBkEmel" onclick="simpanEmelSandaran()">Simpan</button>
+          </div>
+          <div class="switch-sub" id="bkEmelSub">Data dihantar seminggu sekali sebagai fail Excel. Kosongkan untuk berhenti.</div>
         </div>
         <div id="sistemHasil" style="margin-top:12px;"></div>
         <div class="lbl" style="margin:18px 0 6px;"><span>Salinan sandaran</span><button class="btn btn-edit" style="min-height:30px; padding:4px 10px; font-size:.78rem;" onclick="eksportExcel(this)">⬇️ Muat turun semua data (Excel)</button></div>
@@ -1859,6 +1867,33 @@
       document.getElementById("syncWarn").style.display = "none";
     }
 
+    // Kod unik bagi permintaan yang merekod wang. Kod disimpan sehingga pelayan menjawab: jika sambungan terputus atau
+    // app di-Refresh, menghantar rekod yang sama dalam 15 minit mengguna semula kod itu dan pelayan tidak merekod dua kali.
+    // Senarai mesti sama dengan RPC_SEKALI_ (Code.gs).
+    var RPC_SEKALI = ' billPaid hutangPaid kadBayar tabungSimpan tabungKeluar txnSave modSave periodicDone rmSiap wlBeli tugasSiap dapurSelesai keretaPerbaharui dokPerbaharui rawatanSimpan ';
+    var ridSimpan = {};
+    try { ridSimpan = JSON.parse(localStorage.getItem('hub_rid') || '{}') || {}; } catch (e) { ridSimpan = {}; }
+    function ridTulis() { try { localStorage.setItem('hub_rid', JSON.stringify(ridSimpan)); } catch (e) {} }
+    function ridKunci(name, args) {
+      if (RPC_SEKALI.indexOf(' ' + name + ' ') < 0) return '';
+      var s = SESI.who + '|' + name + '|' + JSON.stringify(args || []), a = 5381, b = 52711;
+      for (var i = 0; i < s.length; i++) { var c = s.charCodeAt(i); a = (a * 33 ^ c) >>> 0; b = (b * 31 ^ c) >>> 0; }
+      return name + ':' + s.length + ':' + a.toString(36) + b.toString(36);
+    }
+    function ridAmbil(k) {
+      if (!k) return '';
+      var now = Date.now();
+      Object.keys(ridSimpan).forEach(function(x) { if (!ridSimpan[x] || !(now - ridSimpan[x].t < 900000)) delete ridSimpan[x]; });
+      if (!ridSimpan[k]) {
+        var r = now.toString(36);
+        while (r.length < 24) r += Math.floor(Math.random() * 36).toString(36);
+        ridSimpan[k] = { r: r, t: now };
+      }
+      ridTulis();
+      return ridSimpan[k].r;
+    }
+    function ridBuang(k) { if (k && ridSimpan[k]) { delete ridSimpan[k]; ridTulis(); } }
+
     // Panggilan pelayan seragam: ada pengendali kejayaan DAN kegagalan.
     // quiet=true -> ralat dipaparkan sebagai amaran (untuk pemuatan latar), bukan alert.
     // onFail (pilihan): dipanggil HANYA jika gagal (cth. untuk memulihkan kotak tanda).
@@ -1886,8 +1921,10 @@
         if (quiet) showWarn(msg); else alert(msg);
       };
 
+      var rk = ridKunci(name, args);
       var runner = google.script.run
         .withSuccessHandler(function(res) {
+          if (res && !res.sibuk) ridBuang(rk);   // jawapan muktamad diterima
           finish();
           if (res && res.auth) { if (onFail) { try { onFail(); } catch (eA) {} } tunjukPin(); return; }   // sesi tamat -> skrin PIN
           if (!res) { fail("Tiada respons daripada pelayan."); return; }
@@ -1910,7 +1947,7 @@
         showWarn("Pelayan mengambil masa lama untuk '" + name + "'. Jika tiada perubahan, tekan Refresh dan semak Executions dalam Apps Script.");
       }, 20000);
       try {
-        runner.rpcCall(SESI.token, name, args || []);   // semua permintaan melalui satu pintu yang menyemak sesi PIN
+        runner.rpcCall(SESI.token, name, args || [], ridAmbil(rk));   // semua permintaan melalui satu pintu yang menyemak sesi PIN
       } catch (eRun) {
         fail("Ralat memanggil pelayan: " + eRun.message);
       }
@@ -4726,7 +4763,7 @@
 
     // ---------- SISTEM & SANDARAN ----------
     // Mesti sama dengan VERSI_CODE_ (Code.gs) dan VERSI_MODUL_ (Modul.gs)
-    var VERSI_UI = '2026-12-23a';
+    var VERSI_UI = '2026-12-23b';
     var bkData = null;
 
     function muatSandaran() {
@@ -4743,14 +4780,25 @@
       if (b.on === null) on.disabled = true;
       var lastTxt = b.last ? fd(b.last.substring(0, 10)) + ' ' + b.last.substring(11, 16) : 'belum pernah';
       var age = b.last ? -daysFromToday(b.last.substring(0, 10)) : 999;
-      st.className = 'rem-status' + (b.on && age <= 8 ? ' on' : '');
+      st.className = 'rem-status' + (b.on && age <= 2 ? ' on' : '');
       st.innerText = (b.on ? '✅ Aktif. ' : '⏸️ Tidak aktif. ') + 'Sandaran terakhir: ' + lastTxt + (b.count ? ', ' + b.count + ' salinan disimpan.' : '.') +
-        (b.last && age > 8 ? ' ⚠️ Sudah lebih seminggu.' : '');
+        (b.last && age > 2 ? ' ⚠️ Sudah lebih 2 hari.' : '') +
+        (b.files && b.files.at ? ' Gambar dan dokumen: ' + b.files.n + ' fail disalin' + (b.files.more ? ', selebihnya disambung malam ini' : '') + (b.files.failed ? ', ' + b.files.failed + ' gagal' : '') + '.' : ' Gambar dan dokumen disalin pada waktu malam.');
+      var em = document.getElementById('bkEmel');
+      if (em && document.activeElement !== em) em.value = b.mailTo || '';
+      document.getElementById('bkEmelSub').innerText = b.mailTo ? 'Data dihantar ke alamat ini seminggu sekali sebagai fail Excel. ' + (b.mailAt ? 'Terakhir: ' + fd(b.mailAt) + '.' : 'Yang pertama dihantar malam ini.') + (b.on ? '' : ' Hidupkan sandaran harian dahulu.') : 'Data dihantar seminggu sekali sebagai fail Excel. Kosongkan untuk berhenti.';
       if (b.folderUrl) { fo.href = b.folderUrl; fo.style.display = 'inline-flex'; }
     }
 
     function tukarSandaran(on) {
       rpc('setBackupSchedule', [!!on], function(r) { bkData = r.backup; renderSandaran(); }, null, false, function() { muatSandaran(); });
+    }
+
+    function simpanEmelSandaran() {
+      var btn = document.getElementById('btnBkEmel'), v = document.getElementById('bkEmel').value.trim();
+      if (v && !confirm('Hantar salinan semua data (termasuk kewangan dan kesihatan) ke ' + v + ' setiap minggu? Pastikan alamat ini betul.')) return;
+      btn.disabled = true;
+      rpc('setBackupEmail', [v], function(r) { bkData = r.backup; renderSandaran(); toast(v ? '✅ Alamat disimpan.' : 'Salinan luar dihentikan.'); }, function() { btn.disabled = false; });
     }
 
     function sandarSekarang() {
@@ -5019,6 +5067,12 @@
       else muatKewangan();
     }
 
+    // Pelayan menolak kerana rekod sudah berubah: tutup borang lama dan muat semula data terkini
+    function sudahDirekod(msg) {
+      if (!/sudah direkod/.test(String(msg || ''))) return;
+      closeForm(); muatModul(); muatTarikh(); muatKewangan();
+    }
+
     function bayarAnsuran(id) {
       var r = (modData.hutang || []).find(function(x) { return x.id === id; });
       if (!r) return;
@@ -5028,7 +5082,7 @@
                  { k: 'account', l: 'Dibayar dari akaun', t: 'acct' }],
         values: { date: getTodayKey(), amount: r.monthly, account: dkAkaunSaya() },
         onSubmit: function(v, fin) {
-          rpc('hutangPaid', [id, v.date, v.amount, v.account], function(res) { muatTarikh(); closeForm(); showWarn('✅ Ansuran direkod.' + (res.balance !== '' ? ' Baki hutang ' + rmS(res.balance) + '.' : '')); muatModul(); }, fin);
+          rpc('hutangPaid', [id, v.date, v.amount, v.account, (r.lastPaid || '') + '|' + r.balance], function(res) { muatTarikh(); closeForm(); showWarn('✅ Ansuran direkod.' + (res.balance !== '' ? ' Baki hutang ' + rmS(res.balance) + '.' : '')); muatModul(); }, fin, false, sudahDirekod);
         }
       });
     }
@@ -5300,7 +5354,8 @@
     }
 
     function padamRekod() {
-      if (!rkCtx || !rkCtx.id || !confirm('Padam transaksi ini?')) return;
+      var auto = rkCtx && rkCtx.rec && /^(GAJI|ULANG):/.test(rkCtx.rec.ref || '');
+      if (!rkCtx || !rkCtx.id || !confirm('Padam transaksi ini?' + (auto ? '\n\nIni rekod automatik. Ia tidak akan dicipta semula untuk tarikh ini.' : ''))) return;
       rpc('modDelete', ['belanja', rkCtx.id], function() { closeForm(); muatModulAtauKew(); });
     }
 
@@ -7089,7 +7144,7 @@
           '<button type="button" onclick="rdFotoPadamUI(\'' + p.id + '\')" aria-label="Padam gambar">🗑️</button></div>' +
           '<input type="text" class="rd-nota" maxlength="200" placeholder="Nota" value="' + esc(p.note || '') + '" onchange="rdFotoNota(\'' + p.id + '\', this.value)">';
       }
-      if (!qq) h += '<div class="rd-tbtn"><button type="button" onclick="rdAmbil(\'' + slot + '\', \'' + esc(baru ? 'Tambahan' : label) + '\', true)">📷 Kamera</button><button type="button" onclick="rdAmbil(\'' + slot + '\', \'' + esc(baru ? 'Tambahan' : label) + '\', false)">🖼️ Galeri</button></div>';
+      if (!qq) h += '<div class="rd-tbtn"><button type="button" data-l="' + esc(baru ? 'Tambahan' : label) + '" onclick="rdAmbil(\'' + slot + '\', this.dataset.l, true)">📷 Kamera</button><button type="button" data-l="' + esc(baru ? 'Tambahan' : label) + '" onclick="rdAmbil(\'' + slot + '\', this.dataset.l, false)">🖼️ Galeri</button></div>';
       else h += '<div class="rd-tbtn"><button type="button" onclick="rdQFlush(true)">↻ Cuba muat naik</button></div>';
       return h + '</div>';
     }
@@ -7824,7 +7879,7 @@ var WHO_P = {"WFA_B":[[0,2.5,2.9,3.3,3.9,4.3],[1,3.4,3.9,4.5,5.1,5.7],[2,4.4,4.9
       return '<div class="ks-anak">' +
         (v ? '<button data-n="' + esc(name) + '" onclick="modState.ksChild=this.dataset.n; bukaModul(\'vaksin\')">💉 Vaksin ' + v.done + '/' + v.total + (v.late ? ' · <b style="color:var(--cili)">' + v.late + ' tertunggak</b>' : '') + (v.next ? ' · seterusnya ' + esc(v.next.n) + ' (' + esc(fd(v.next.due)) + ')' : ' · lengkap') + '</button>' : '') +
         (t ? '<button onclick="bukaModul(\'temujanji\')">🩺 Temujanji ' + esc(t.title) + ' · ' + esc(fd(t.date)) + '</button>' : '') +
-        (r ? '<button onclick="modState.ksWho=\'' + esc(name) + '\'; bukaModul(\'rawatan\')">🏥 Rawatan terakhir: ' + esc(r.reason) + ' · ' + esc(fd(r.date)) + '</button>' : '') + '</div>';
+        (r ? '<button data-n="' + esc(name) + '" onclick="modState.ksWho=this.dataset.n; bukaModul(\'rawatan\')">🏥 Rawatan terakhir: ' + esc(r.reason) + ' · ' + esc(fd(r.date)) + '</button>' : '') + '</div>';
     }
 
     function dokHtml() {
@@ -8418,11 +8473,11 @@ var WHO_P = {"WFA_B":[[0,2.5,2.9,3.3,3.9,4.3],[1,3.4,3.9,4.5,5.1,5.7],[2,4.4,4.9
                  { k: 'account', l: 'Dibayar dari akaun', t: 'acct' }],
         values: { date: getTodayKey(), amount: r.amount, account: r.autoAccount || dkAkaunSaya() },
         onSubmit: function(v, fin) {
-          rpc('billPaid', [id, v.date, ACTOR, v.amount, v.account], function(res) {
+          rpc('billPaid', [id, v.date, ACTOR, v.amount, v.account, r.due || ''], function(res) {
             closeForm(); logAct('Bil & Langganan', 'bayar', r.title + ' (' + rm(v.amount) + ')');
             toast('Dibayar. Tarikh akhir seterusnya ' + fd(res.next));
             muatModul(); muatTarikh(); muatKewangan();
-          }, fin);
+          }, fin, false, sudahDirekod);
         } });
       document.getElementById('formBody').insertAdjacentHTML('beforeend', '<div class="upload-hint">Direkod dalam Bajet (kategori ' + esc(r.category || 'Bil') + '). Jumlah biasa: ' + rm(r.amount) + '.</div>');
     }
