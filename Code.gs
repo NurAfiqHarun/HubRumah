@@ -23,7 +23,7 @@
 
 // Versi fail ini. Mesti sama dengan VERSI_MODUL_ (Modul.gs) dan VERSI_UI (Index.html).
 // "Semak sistem" dalam app akan memberi amaran jika ada fail yang tertinggal versi lama.
-var VERSI_CODE_ = '2026-12-23b';
+var VERSI_CODE_ = '2026-12-24a';
 
 function prop_(k) {
   var v = (PropertiesService.getScriptProperties().getProperty(k) || '').trim();
@@ -109,7 +109,12 @@ function withLock_(ms, fn, tryOnly) {
   if (tryOnly) { if (!lock.tryLock(ms)) return undefined; } else lock.waitLock(ms);
   LOCK_DEPTH_++;
   ROWS_CACHE_ = {};   // penulisan akan berlaku: buang cache bacaan
-  try { return fn(); } finally { LOCK_DEPTH_--; ROWS_CACHE_ = {}; lock.releaseLock(); }
+  try { return fn(); }
+  finally {
+    LOCK_DEPTH_--; ROWS_CACHE_ = {};
+    try { if (SS_CACHE_) SpreadsheetApp.flush(); } catch (e) { console.error('flush', e); }   // pastikan tulisan siap sebelum peranti lain membaca
+    lock.releaseLock();
+  }
 }
 
 function write_(fn) {
@@ -1392,6 +1397,7 @@ function logout(token) {
 // terbina JavaScript seperti eval, ditolak. Fungsi pelayan baharu yang dipanggil oleh Index.html MESTI ditambah di sini.
 var RPC_ALLOW_ = {};
 [
+  'cukaiData cukaiTanda cukaiKumpul laporanTahun dapurLuput dapurTroli',
   'addSharedEvent addWishlist akaunSemak backupList backupNow backupRestore bilData billPaid budgetAnalytics budgetSummary',
   'changePin dapurBeli dapurData dapurDelete dapurHad dapurHantar dapurRekod dapurSave dapurSelesai dapurSet deleteSharedEvent',
   'deleteVehicle deleteWishlist dokData dokFail dokFailPadam dokPerbaharui exportExcel fetchDashboard fetchEvents fetchLog',
