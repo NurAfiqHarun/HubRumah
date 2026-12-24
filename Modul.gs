@@ -20,7 +20,7 @@
  * Lajur Sheet mengikut susunan medan; menyisip di tengah akan menyebabkan data lama tersalah lajur.
  */
 
-var VERSI_MODUL_ = '2026-12-24b';   // mesti sama dengan VERSI_CODE_ (Code.gs) dan VERSI_UI (Index.html)
+var VERSI_MODUL_ = '2026-12-24c';   // mesti sama dengan VERSI_CODE_ (Code.gs) dan VERSI_UI (Index.html)
 
 var EXP_CATS_ = ['Dapur', 'Anak', 'Bil', 'Kenderaan', 'Rumah', 'Makan Luar', 'Kesihatan', 'Pendidikan', 'Lain-lain'];
 var DAYS_MY_ = ['Isnin', 'Selasa', 'Rabu', 'Khamis', 'Jumaat', 'Sabtu', 'Ahad'];
@@ -188,7 +188,8 @@ var MODULES_ = {
       // --- Fail Cukai (lihat CUKAI_KAT_) ---
       fld_('tax', 'Pelepasan cukai', 'text', { max: 20, hide: true }),
       fld_('taxAmt', 'Jumlah tuntutan cukai', 'num', { fmt: '0.00', hide: true }),   // kosong = jumlah penuh
-      fld_('taxWho', 'Cukai dituntut oleh', 'text', { max: 20, hide: true })
+      fld_('taxWho', 'Cukai dituntut oleh', 'text', { max: 20, hide: true }),
+      fld_('tel', 'Kod telefon', 'text', { max: 40, hide: true })   // kod unik daripada app: belanja yang dihantar semula tidak direkod dua kali
     ]
   },
   bajet: {
@@ -784,6 +785,7 @@ function modSave(key, rec) {
   return write_(function () {
     rec = rec || {};
     var m = MODULES_[key], cfg = modCfg_(key);
+    if (rec.id && rec._asal) rec = gabungAsal_(key, modFindObj_(key, rec.id), rec);
     var vals = modValues_(key, rec);
     if (m.beforeSave) m.beforeSave(vals);
     var sh = getSheet_(cfg);
@@ -825,7 +827,7 @@ function modDelete(key, id) {
       if (t && AUTO_REF_RE_.test(t.ref || '') && !autoDipadam_()[t.ref]) appendRow_(PADAM_CFG_, [t.ref, fmt_(new Date(), 'yyyy-MM-dd HH:mm'), CURRENT_WHO_ || '']);
     }
     if (key === 'tugasan') { try { var o = modFindObj_(key, id); if (o && o.title) tgFeed_('taskDel', o.title); } catch (e) {} }
-    return deleteById_(modCfg_(key), id);
+    return buangRekod_(modCfg_(key), id);
   });
 }
 
@@ -1284,10 +1286,9 @@ function rdPadam(id) {
   return write_(function () {
     var h = rdFind_(id);
     if (!h) throw new Error('Rumah tidak dijumpai.');
+    var r = buangRekod_(RD_CFG_, id);
     h.photos.forEach(function (x) { [x.fid, x.tid].forEach(function (f) { if (f) { try { DriveApp.getFileById(f).setTrashed(true); } catch (e) {} } }); });
-    var sh = getSheet_(RD_CFG_), row = findRow_(sh, id);
-    if (row) sh.deleteRow(row);
-    return { success: true };
+    return r;
   });
 }
 
@@ -2280,6 +2281,7 @@ function hariIniData() {
     try { var z = prop_('SOLAT_ZONE'); out.solat = solatPayload_(z); } catch (eS) { out.solat = null; }
     out.menu = null;   // Menu Minggu dibuang (data lama kekal dalam sheet Menu_Mingguan)
     out.tunda = hiTundaGet_(who);
+    out.sandaran = prop_('LAST_BACKUP').substring(0, 10);
     return out;
   });
 }
@@ -2603,6 +2605,7 @@ function temujanjiSimpan(rec, cal) {
   return write_(function () {
     rec = rec || {};
     var sh = getSheet_(modCfg_('temujanji')), row = rec.id ? findRow_(sh, rec.id) : 0, old = row ? modFindObj_('temujanji', rec.id) : null;
+    rec = gabungAsal_('temujanji', old, rec);
     var o = Object.assign({}, old || {}, rec), vals = modValues_('temujanji', o);
     Object.keys(vals).forEach(function (k) { o[k] = vals[k]; });
     if (!o.status) o.status = 'pending';
@@ -2630,13 +2633,13 @@ function temujanjiPadam(id) {
   return write_(function () {
     var o = modFindObj_('temujanji', id);
     if (o && o.eventId) { try { var ev = findEvent_(o.eventId, o.eventCal || 'primary', o.date); if (ev) ev.deleteEvent(); } catch (e) {} }
-    return deleteById_(modCfg_('temujanji'), id);
+    return buangRekod_(modCfg_('temujanji'), id);
   });
 }
 // Rawatan: simpan + Bajet (Sendiri/Insurans = belanja; Panel majikan = tiada belanja; tuntutan dibayar = pendapatan)
-function ksBelanjaSync_(ref, want, obj) {
+function ksBelanjaSync_(ref, want, obj, sampah) {
   var ex = modRows_('belanja').filter(function (t) { return t.ref === ref; })[0];
-  if (!want) { if (ex) deleteById_(modCfg_('belanja'), ex.id); return; }
+  if (!want) { if (ex) (sampah ? buangRekod_ : deleteById_)(modCfg_('belanja'), ex.id); return; }
   if (ex) { var o = Object.assign({}, ex, obj); modWriteObj_('belanja', findRow_(getSheet_(modCfg_('belanja')), ex.id), o); }
   else modInsert_('belanja', Object.assign({ pocket: 'Bersama', who: CURRENT_WHO_, ref: ref }, obj));
 }
@@ -2644,6 +2647,7 @@ function rawatanSimpan(rec) {
   return write_(function () {
     rec = rec || {};
     var sh = getSheet_(modCfg_('rawatan')), row = rec.id ? findRow_(sh, rec.id) : 0, old = row ? modFindObj_('rawatan', rec.id) : null;
+    rec = gabungAsal_('rawatan', old, rec);
     var o = Object.assign({}, old || {}, rec), vals = modValues_('rawatan', o);
     Object.keys(vals).forEach(function (k) { o[k] = vals[k]; });
     if (o.payer !== 'Insurans') { o.claimStatus = ''; o.claimAmount = ''; o.claimDate = ''; }
@@ -2661,8 +2665,8 @@ function rawatanSimpan(rec) {
 }
 function rawatanPadam(id) {
   return write_(function () {
-    ksBelanjaSync_('SIHAT:' + id, false); ksBelanjaSync_('TUNTUT:' + id, false);
-    return deleteById_(modCfg_('rawatan'), id);
+    ksBelanjaSync_('SIHAT:' + id, false, null, true); ksBelanjaSync_('TUNTUT:' + id, false, null, true);
+    return buangRekod_(modCfg_('rawatan'), id);
   });
 }
 function rawatanFail(id, p) {
@@ -3085,6 +3089,7 @@ function dapurSave(rec) {
     if (dup) throw new Error('"' + dup.name + '" sudah ada dalam senarai. Sila edit barang tersebut.');
     var o = rec.id ? rows.filter(function (x) { return x.id === rec.id; })[0] : null;
     if (rec.id && !o) throw new Error('Barang tidak dijumpai.');
+    if (o) { rec = gabungAsal_('dapur', o, rec); name = dkName_(rec.name) || name; }
     var g = dkGuess_(name);
     var v = {
       name: name, zone: rec.zone === undefined ? (o ? o.zone : g.zone) : rec.zone, lane: rec.lane || (o ? o.lane : g.lane),
@@ -3103,7 +3108,7 @@ function dapurSave(rec) {
 }
 
 function dapurDelete(id) {
-  return write_(function () { dkDeleteIds_([String(id)]); return { success: true }; });
+  return write_(function () { return buangRekod_(modCfg_('dapur'), String(id)); });
 }
 
 // Tambah ke Senarai Beli (asing dengan koma)
@@ -5380,7 +5385,7 @@ function deleteVehicle(id) {
   return write_(function () {
     var n = modRows_('kenderaan').filter(function (r) { return r.vehicleId === String(id); }).length;
     if (n) throw new Error('Kenderaan ini masih ada ' + n + ' rekod penyelenggaraan. Padam rekod tersebut dahulu.');
-    return deleteById_(modCfg_('kereta'), id);
+    return buangRekod_(modCfg_('kereta'), id);
   });
 }
 
@@ -5899,6 +5904,122 @@ function computeBudget_(o) {
 
 // Ringkasan kewangan untuk app (Hari Ini & halaman Bajet)
 // ==========================================
+// SUNTINGAN SERENTAK
+// ==========================================
+// App menghantar rec._asal = nilai yang dilihat pengguna semasa borang dibuka. Medan yang tidak disentuh pengguna
+// mengikut nilai terkini dalam Sheet, jadi perubahan dari telefon lain tidak hilang. Jika medan yang sama diubah di
+// kedua-dua telefon, simpanan ditolak dengan senarai konflik; app bertanya, kemudian menghantar semula dengan _paksa.
+var GABUNG_PAPAR_ = ['type', 'account', 'toAccount', 'tax', 'taxAmt', 'vehicleId'];   // medan tersembunyi yang tetap diubah oleh pengguna
+
+function gabungAsal_(key, kini, rec) {
+  var asal = rec && rec._asal;
+  if (!asal || typeof asal !== 'object' || !kini) return rec;
+  var out = Object.assign({}, rec), konflik = [];
+  var kemas = function (f, v) { try { return String(cleanField_(f, v)); } catch (e) { return String(v == null ? '' : v); } };
+  MODULES_[key].fields.forEach(function (f) {
+    if (!(f.k in rec) || !(f.k in asal)) return;
+    var a = kemas(f, asal[f.k]), saya = kemas(f, rec[f.k]), n = kemas(f, kini[f.k]);
+    if (saya === a) { out[f.k] = kini[f.k]; return; }
+    if (n === a || n === saya || rec._paksa) return;
+    if (f.hide && GABUNG_PAPAR_.indexOf(f.k) < 0) return;
+    var papar = function (v) { return v === '' ? '(kosong)' : /^(account|toAccount|vehicleId)$/.test(f.k) ? '(pilihan lain)' : str_(v, 80); };
+    konflik.push({ l: f.l.replace(/ \(.*\)$/, ''), kini: papar(n), saya: papar(saya) });
+  });
+  delete out._asal; delete out._paksa;
+  if (konflik.length) {
+    var e = new Error('Rekod ini baru diubah di telefon lain. Buka semula rekod untuk melihat versi terkini.');
+    e.konflik = konflik;
+    throw e;
+  }
+  return out;
+}
+
+// ==========================================
+// TONG SAMPAH (30 HARI)
+// ==========================================
+// Setiap baris yang dipadam oleh pengguna disalin ke sini dahulu. Semua baris yang dipadam oleh satu tindakan berkongsi
+// satu Kumpulan (cth. rawatan dan belanjanya) dan dipulihkan bersama. Baris lebih 30 hari dibuang semasa padaman baharu.
+var SAMPAH_CFG_ = { name: 'Tong_Sampah', headers: ['ID', 'Kumpulan', 'Helaian', 'ID_Rekod', 'Tajuk', 'Dipadam_Pada', 'Oleh', 'Data1', 'Data2', 'Data3'], numeric: [], dateCols: [], prefix: 'sp_' };
+var SAMPAH_HARI_ = 30, SAMPAH_SEL_ = 40000;
+var SAMPAH_KUMP_ = '';   // ditetapkan semula bagi setiap permintaan (rpcCall)
+
+function sampahModul_(nama) {
+  var k = Object.keys(MODULES_).filter(function (x) { return MODULES_[x].sheet === nama; })[0];
+  return k ? { key: k, cfg: modCfg_(k), label: MODULES_[k].title } : nama === RD_CFG_.name ? { key: '', cfg: RD_CFG_, label: 'Diari Rumah' } : null;
+}
+
+// Padam satu baris, dengan salinan dalam Tong Sampah
+function buangRekod_(cfg, id) {
+  var sh = getSheet_(cfg), row = findRow_(sh, id);
+  if (!row) return { success: true };
+  var zone = getSS_().getSpreadsheetTimeZone();
+  var vals = sh.getRange(row, 1, 1, cfg.headers.length).getValues()[0].map(function (v) { return v instanceof Date ? normDate_(v, zone) : v; });
+  var js = JSON.stringify(vals), m = sampahModul_(cfg.name), tajuk = String(vals[1] || '');
+  if (m && m.key) { try { tajuk = MODULES_[m.key].titleOf(modFindObj_(m.key, id)); } catch (e) {} }
+  if (!SAMPAH_KUMP_) SAMPAH_KUMP_ = newId_('k');
+  if (js.length > SAMPAH_SEL_ * 3) throw new Error('Rekod terlalu besar untuk dipadam melalui app.');
+  sampahKemas_();
+  appendRow_(SAMPAH_CFG_, [newId_('sp_'), SAMPAH_KUMP_, cfg.name, String(id), str_(tajuk, 150), fmt_(new Date(), 'yyyy-MM-dd HH:mm'), CURRENT_WHO_ || '',
+    js.substring(0, SAMPAH_SEL_), js.substring(SAMPAH_SEL_, SAMPAH_SEL_ * 2), js.substring(SAMPAH_SEL_ * 2)]);
+  sh.deleteRow(row);
+  return { success: true, sampah: SAMPAH_KUMP_ };
+}
+// Baris disusun ikut masa, jadi yang lama sentiasa di atas
+function sampahKemas_() {
+  var had = addDays_(todayKey_(), -SAMPAH_HARI_), n = 0, rows = readRows_(SAMPAH_CFG_);
+  while (n < rows.length && String(rows[n][5]).substring(0, 10) < had) n++;
+  if (n) getSheet_(SAMPAH_CFG_).deleteRows(2, n);
+}
+function sampahSenarai() {
+  return api_(function () {
+    var had = addDays_(todayKey_(), -SAMPAH_HARI_), by = {}, out = [];
+    readRows_(SAMPAH_CFG_).forEach(function (r) {
+      var tarikh = String(r[5]).substring(0, 10), m = sampahModul_(String(r[2]));
+      if (tarikh < had || !m) return;
+      var g = by[r[1]];
+      if (!g) { g = by[r[1]] = { id: String(r[1]), n: 0, at: String(r[5]), oleh: String(r[6]), baki: diffDays_(had, tarikh) }; out.push(g); }
+      g.n++; g.tajuk = String(r[4]); g.modul = m.label;   // baris terakhir = rekod utama
+    });
+    return { success: true, list: out.reverse().slice(0, 200) };
+  });
+}
+function sampahPulih(kump) {
+  return write_(function () {
+    var rows = readRows_(SAMPAH_CFG_).filter(function (r) { return String(r[1]) === String(kump); });
+    if (!rows.length) throw new Error('Rekod ini sudah dipulihkan atau sudah tamat 30 hari.');
+    var kerja = rows.map(function (r) {
+      var m = sampahModul_(String(r[2]));
+      if (!m) throw new Error('Bahagian asal rekod ini tidak lagi wujud.');
+      var v = JSON.parse(String(r[7]) + String(r[8] || '') + String(r[9] || ''));
+      while (v.length < m.cfg.headers.length) v.push('');
+      return { m: m, v: v.slice(0, m.cfg.headers.length), ada: !!findRow_(getSheet_(m.cfg), v[0]) };
+    });
+    // Semak semuanya dahulu, kemudian baru menulis
+    kerja.forEach(function (x) {
+      var unik = x.m.key === 'dapur' ? 'name' : x.m.key ? MODULES_[x.m.key].uniqueKey : '';
+      if (!unik || x.ada) return;
+      var i = MODULES_[x.m.key].fields.map(function (f) { return f.k; }).indexOf(unik), nama = String(x.v[i + 1]);
+      if (modRows_(x.m.key).some(function (o) { return String(o[unik]).toLowerCase() === nama.toLowerCase(); })) throw new Error('"' + nama + '" sudah wujud semula. Padam atau tukar nama yang baharu dahulu.');
+    });
+    var nota = '';
+    kerja.forEach(function (x) {
+      if (x.ada) return;
+      if (x.m.key === 'temujanji') {   // acara Google Calendar sudah dipadam bersama rekod asal
+        MODULES_.temujanji.fields.forEach(function (f, i) { if (/^event/.test(f.k)) { if (x.v[i + 1]) nota = 'Acara kalendar tidak dikembalikan. Buka temujanji dan simpan semula untuk menciptanya.'; x.v[i + 1] = ''; } });
+      }
+      if (x.m.cfg === RD_CFG_) {       // gambar rumah berada dalam Sampah Google Drive
+        try { (JSON.parse(x.v[11]).photos || []).forEach(function (p) { [p.fid, p.tid].forEach(function (f) { if (f) { try { DriveApp.getFileById(f).setTrashed(false); } catch (e) { nota = 'Sebahagian gambar tidak dapat dikembalikan.'; } } }); }); } catch (e2) {}
+      }
+      appendRow_(x.m.cfg, x.v);
+      if (x.m.key === 'belanja') BJ_DIRTY_ = true;
+    });
+    var sh = getSheet_(SAMPAH_CFG_);
+    rows.forEach(function (r) { var n = findRow_(sh, r[0]); if (n) sh.deleteRow(n); });
+    return { success: true, tajuk: String(rows[rows.length - 1][4]), nota: nota };
+  });
+}
+
+// ==========================================
 // PERJALANAN: SENARAI SEMAK BALIK KAMPUNG / BERCUTI
 // ==========================================
 // Satu baris = satu perjalanan. items = JSON [{ i: id, g: kumpulan, t: perkara, d: 1 jika siap }].
@@ -6222,7 +6343,16 @@ function txnSave(rec) {
   }
   if (!rec.who) rec.who = CURRENT_WHO_;
   if (rec.category !== 'Kenderaan') rec.vehicleId = '';
-  return modSave('belanja', rec);
+  if (rec.id || !/^[a-z0-9]{10,40}$/.test(String(rec.tel || ''))) return modSave('belanja', rec);
+  // Rekod baharu dengan kod telefon: mungkin sudah sampai dalam cubaan terdahulu yang jawapannya hilang
+  return write_(function () {
+    var cfg = modCfg_('belanja'), sh = getSheet_(cfg), n = sh.getLastRow() - 1;
+    var lajur = MODULES_.belanja.fields.map(function (f) { return f.k; }).indexOf('tel') + 2;
+    var kod = n > 0 ? sh.getRange(2, lajur, n, 1).getValues() : [];
+    for (var i = kod.length - 1; i >= 0; i--) if (String(kod[i][0]) === rec.tel) return { success: true, id: String(sh.getRange(i + 2, 1).getValue()), ulang: true };
+    if (readRows_(SAMPAH_CFG_).some(function (r) { return String(r[2]) === cfg.name && String(r[7]).indexOf('"' + rec.tel + '"') > -1; })) return { success: true, ulang: true };   // sudah direkod, kemudian dipadam
+    return modSave('belanja', rec);
+  });
 }
 
 
