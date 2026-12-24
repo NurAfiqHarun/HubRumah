@@ -20,7 +20,7 @@
  * Lajur Sheet mengikut susunan medan; menyisip di tengah akan menyebabkan data lama tersalah lajur.
  */
 
-var VERSI_MODUL_ = '2026-12-23b';   // mesti sama dengan VERSI_CODE_ (Code.gs) dan VERSI_UI (Index.html)
+var VERSI_MODUL_ = '2026-12-24a';   // mesti sama dengan VERSI_CODE_ (Code.gs) dan VERSI_UI (Index.html)
 
 var EXP_CATS_ = ['Dapur', 'Anak', 'Bil', 'Kenderaan', 'Rumah', 'Makan Luar', 'Kesihatan', 'Pendidikan', 'Lain-lain'];
 var DAYS_MY_ = ['Isnin', 'Selasa', 'Rabu', 'Khamis', 'Jumaat', 'Sabtu', 'Ahad'];
@@ -184,7 +184,11 @@ var MODULES_ = {
       fld_('account', 'Akaun', 'text', { max: 60, hide: true }),
       fld_('toAccount', 'Ke akaun', 'text', { max: 60, hide: true }),
       fld_('ref', 'Rujukan auto', 'text', { max: 80, hide: true }),   // cth. GAJI:2026-12-21:Suami
-      fld_('vehicleId', 'Kenderaan', 'text', { max: 60, hide: true })   // kos ikut kenderaan (kategori Kenderaan)
+      fld_('vehicleId', 'Kenderaan', 'text', { max: 60, hide: true }),   // kos ikut kenderaan (kategori Kenderaan)
+      // --- Fail Cukai (lihat CUKAI_KAT_) ---
+      fld_('tax', 'Pelepasan cukai', 'text', { max: 20, hide: true }),
+      fld_('taxAmt', 'Jumlah tuntutan cukai', 'num', { fmt: '0.00', hide: true }),   // kosong = jumlah penuh
+      fld_('taxWho', 'Cukai dituntut oleh', 'text', { max: 20, hide: true })
     ]
   },
   bajet: {
@@ -603,6 +607,7 @@ MODULES_.belanja.beforeSave = function (v) {
   BJ_DIRTY_ = true;   // semak had kategori selepas penulisan
   if (!v.who && CURRENT_WHO_) v.who = CURRENT_WHO_;
   if (!v.account && v.type !== 'Pindahan' && v.who) v.account = defaultAccount_(v.who);
+  cukaiKemas_(v);
 };
 
 var DUE_MODULES_ = ['tugasan', 'penting', 'bil', 'hutang', 'sekolah', 'kenderaan', 'rumah', 'dokumen', 'keluarga', 'kereta', 'anak', 'aset'];
@@ -755,7 +760,7 @@ function getSchema() {
   return api_(function () {
     var out = {};
     Object.keys(MODULES_).forEach(function (k) { out[k] = { title: MODULES_[k].title, fields: MODULES_[k].fields }; });
-    return { success: true, schema: out, expCats: EXP_CATS_ };
+    return { success: true, schema: out, expCats: EXP_CATS_, cukai: CUKAI_KAT_ };
   });
 }
 
@@ -2266,10 +2271,11 @@ function menuHariIni_(today) {
 function hariIniData() {
   return api_(function () {
     var who = CURRENT_WHO_ || 'Suami', today = todayKey_(), out = { success: true, today: today };
-    withLock_(15000, function () {   // gaji/auto-debit/berulang mungkin ditulis; solat (UrlFetch) di luar kunci
-      var d = dashboardData_(); delete d.tarikhAll; out.dash = d;
-      try { out.kew = budgetCore_(who); } catch (eK) { out.kew = null; console.error('hi kew', eK); }
-    });
+    // Tiada kunci luar: setiap rekod automatik (gaji, auto-debit, berulang) mengambil kuncinya sendiri dan menyemak
+    // semula sebelum menulis. Di luar kunci, setiap sheet dibaca sekali sahaja (ROWS_CACHE_).
+    try { out.kew = budgetCore_(who); } catch (eK) { out.kew = null; console.error('hi kew', eK); }
+    var d = dashboardData_(); out.tarikh = d.tarikhAll; delete d.tarikhAll; out.dash = d;
+    selepasTulis_();
     out.tugasan = modRows_('tugasan');
     try { var z = prop_('SOLAT_ZONE'); out.solat = solatPayload_(z); } catch (eS) { out.solat = null; }
     out.menu = null;   // Menu Minggu dibuang (data lama kekal dalam sheet Menu_Mingguan)
@@ -3111,6 +3117,42 @@ function dapurBeli(text) {
   });
 }
 
+// Selepas membeli, tarikh luput lama tidak lagi sah. App meminta tarikh baharu bagi barang yang pernah ada
+// tarikh luput dan barang dalam Chiller / Freezer.
+function dkTanya_(list, i) {
+  if (!i.expiry && i.zone !== 'Chiller' && i.zone !== 'Freezer') return;
+  if (!list.some(function (x) { return x.id === i.id; })) list.push({ id: i.id, name: i.name, zone: i.zone, ada: !!i.expiry });
+}
+function dkTanyaSusun_(list) { return list.filter(function (x) { return x.ada; }).concat(list.filter(function (x) { return !x.ada; })).slice(0, 30); }
+function dapurLuput(items) {
+  return write_(function () {
+    var n = 0, rows = {};
+    modRows_('dapur').forEach(function (o) { rows[o.id] = o; });
+    (Array.isArray(items) ? items : []).slice(0, 40).forEach(function (x) {
+      var o = x && rows[x.id], d = x && normDate_(x.expiry, tz_());
+      if (!o || !d) return;
+      parseDateKey_(d);
+      dkPatch_(o, { expiry: d }); n++;
+    });
+    return { success: true, n: n };
+  });
+}
+
+// Tanda troli yang disimpan dalam telefon ketika isyarat lemah, dihantar sekali gus.
+// Barang yang sudah dipadam atau sudah siap dibeli oleh pasangan diabaikan.
+function dapurTroli(items) {
+  return write_(function () {
+    var rows = {}, n = 0;
+    dkBeli_(dkRows_()).forEach(function (o) { rows[o.id] = o; });
+    (Array.isArray(items) ? items : []).slice(0, 200).forEach(function (x) {
+      var o = x && rows[x.id], c = x && x.cart ? 'Ya' : '';
+      if (!o || o.cart === c) return;
+      dkPatch_(o, { cart: c }); n++;
+    });
+    return { success: true, n: n };
+  });
+}
+
 // Selesai Beli: barang tetap dalam troli -> Ada; item sekali dalam troli dipadam; belanja direkod ke Bajet (kategori Dapur)
 function dapurSelesai(p) {
   return write_(function () {
@@ -3120,7 +3162,8 @@ function dapurSelesai(p) {
     var amount = Number(p.amount);
     if (p.amount !== '' && p.amount != null && (!isFinite(amount) || amount < 0)) throw new Error('Jumlah resit tidak sah.');
     var store = str_(p.store, 60) || 'Pasar raya';
-    cart.filter(function (i) { return i.kind !== 'Sekali'; }).forEach(function (i) { dkPatch_(i, { status: 'Ada', cart: '', expiry: '' }); });
+    var tanya = [];
+    cart.filter(function (i) { return i.kind !== 'Sekali'; }).forEach(function (i) { dkTanya_(tanya, i); dkPatch_(i, { status: 'Ada', cart: '', expiry: '' }); });
     dkDeleteIds_(cart.filter(function (i) { return i.kind === 'Sekali'; }).map(function (i) { return i.id; }));
     var txn = '';
     if (amount > 0) {
@@ -3132,7 +3175,7 @@ function dapurSelesai(p) {
       });
     }
     tgFeed_('dkSelesai', store + (amount > 0 ? ', RM ' + amount.toFixed(2) : '') + ' (' + cart.length + ' barang)');
-    return { success: true, count: cart.length, txn: txn };
+    return { success: true, count: cart.length, txn: txn, luput: dkTanyaSusun_(tanya) };
   });
 }
 
@@ -4869,10 +4912,10 @@ function uploadReceipt(b64, mime) {
     var s = String(b64 || '');
     if (!s) throw new Error('Tiada gambar.');
     if (s.length > 9000000) throw new Error('Gambar terlalu besar.');
-    mime = /^image\/(png|jpe?g|webp|gif)$/i.test(String(mime || '')) ? mime : 'image/jpeg';
+    mime = /^image\/(png|jpe?g|webp|gif)$/i.test(String(mime || '')) ? mime : 'application/pdf' === String(mime) ? 'application/pdf' : 'image/jpeg';   // e-invois biasanya PDF
     var stamp = Utilities.formatDate(new Date(), tz_(), 'yyyy-MM-dd HHmm');
     var f = receiptFolder_().createFile(Utilities.newBlob(Utilities.base64Decode(s), mime,
-      'Resit ' + stamp + ' ' + str_(CURRENT_WHO_, 10) + '.jpg'));
+      'Resit ' + stamp + ' ' + str_(CURRENT_WHO_, 10) + (mime === 'application/pdf' ? '.pdf' : '.jpg')));
     return { success: true, url: f.getUrl() };
   });
 }
@@ -4890,12 +4933,13 @@ function saveReceipt(p) {
       date: p.date || todayKey_(), amount: p.amount, category: p.category, note: str_(p.store || 'Resit', 200),
       who: p.who, items: list, receipt: p.receipt ? cleanUrl_(p.receipt) : '',
       type: 'Perbelanjaan', pocket: 'Bersama',
-      account: p.account || defaultAccount_(PIN_WHO_.indexOf(p.who) > -1 ? p.who : CURRENT_WHO_)
+      account: p.account || defaultAccount_(PIN_WHO_.indexOf(p.who) > -1 ? p.who : CURRENT_WHO_),
+      tax: p.tax || '', taxAmt: p.taxAmt || '', taxWho: p.taxWho || ''
     });
 
     // DapurKu: barang dalam resit yang sepadan ditanda Ada (dan keluar dari Senarai Beli);
     // barang baharu dengan zon dipilih dicipta sebagai barang tetap. Item sekali beli yang sepadan dipadam.
-    var dkey = p.date || todayKey_(), added = 0, ticked = [];
+    var added = 0, ticked = [], tanya = [];
     var dk = dkRows_();
     items.forEach(function (it) {
       var hit = dkMatch_(dk, it.name);
@@ -4905,20 +4949,357 @@ function saveReceipt(p) {
       }
       if (hit) {
         var wasBeli = hit.status !== 'Ada';
+        dkTanya_(tanya, hit);
         dkPatch_(hit, { status: 'Ada', cart: '', expiry: '', price: it.price > 0 ? r2_(it.price / it.qty) : hit.price });
         if (wasBeli) ticked.push(hit.name);
         added++;
       } else if (it.dest) {
         var g = dkGuess_(it.name);
-        modInsert_('dapur', { name: dkName_(it.name), zone: it.dest, lane: g.lane, status: 'Ada', price: it.price > 0 ? r2_(it.price / it.qty) : '',
+        var idB = modInsert_('dapur', { name: dkName_(it.name), zone: it.dest, lane: g.lane, status: 'Ada', price: it.price > 0 ? r2_(it.price / it.qty) : '',
                               kind: 'Tetap', updated: dkStamp_(), by: CURRENT_WHO_ });
+        dkTanya_(tanya, { id: idB, name: dkName_(it.name), zone: it.dest, expiry: '' });
         added++;
       }
     });
-    return { success: true, id: id, inventory: added, shopping: ticked };
+    return { success: true, id: id, inventory: added, shopping: ticked, luput: dkTanyaSusun_(tanya) };
   });
 }
 
+
+// ==========================================
+// FAIL CUKAI: belanja yang boleh dituntut, resit dan panduan mengisi borang BE
+// ==========================================
+// Belanja ditanda dengan medan tax (kod di bawah), taxAmt (sebahagian sahaja, pilihan) dan taxWho (siapa menuntut).
+// tax = 'X' bermaksud sudah disemak dan tidak boleh dituntut. Jumlah tanpa transaksi (KWSP, PERKESO, SSPN, potongan
+// gaji) disimpan dalam modul cukai.
+// Had ialah bagi Tahun Taksiran 2026. be = ruang dalam Borang BE 2025 (rujukan; nombor boleh berubah dalam borang baharu).
+// Sumber: Nota Penerangan BE 2025 (HASiL) dan Lampiran Langkah Cukai Belanjawan 2026 (MOF).
+// SEMAK SEMULA setiap tahun apabila HASiL mengeluarkan borang baharu.
+var CUKAI_TT_ = 2026;
+var CUKAI_GRP_ = [
+  { g: 'IBU', n: 'Perubatan & penjagaan ibu bapa', cap: 8000, be: 'G2' },
+  { g: 'OKU', n: 'Peralatan sokongan OKU', cap: 6000, be: 'G3' },
+  { g: 'BELAJAR', n: 'Yuran pengajian sendiri', cap: 7000, be: 'G5' },
+  { g: 'SIHAT', n: 'Perubatan diri, pasangan & anak', cap: 10000, be: 'G6–G8' },
+  { g: 'GAYA', n: 'Gaya hidup', cap: 2500, be: 'G9' },
+  { g: 'SUKAN', n: 'Sukan', cap: 1000, be: 'G10' },
+  { g: 'SUSU', n: 'Peralatan penyusuan', cap: 1000, be: 'G11' },
+  { g: 'TASKA', n: 'Taska, tadika & transit', cap: 3000, be: 'G12' },
+  { g: 'SSPN', n: 'Simpanan SSPN', cap: 8000, be: 'G13' },
+  { g: 'NYAWA', n: 'Insurans nyawa / takaful & KWSP', cap: 7000, be: 'G17' },
+  { g: 'PRS', n: 'Skim persaraan swasta (PRS)', cap: 3000, be: 'G18' },
+  { g: 'INSMED', n: 'Insurans pendidikan & perubatan', cap: 4000, be: 'G19' },
+  { g: 'PERKESO', n: 'PERKESO & SIP', cap: 350, be: 'G20' },
+  { g: 'HIJAU', n: 'Pengecas EV, CCTV & sisa makanan', cap: 2500, be: 'G21' },
+  { g: 'RUMAH', n: 'Faedah pinjaman rumah pertama', cap: 7000, be: 'G22' },
+  { g: 'LANCONG', n: 'Pelancongan domestik', cap: 1000, be: '', tt: 2026 },
+  { g: 'DERMA', n: 'Derma diluluskan', cap: null, be: 'Bahagian F', jenis: 'derma' },
+  { g: 'ZAKAT', n: 'Zakat & fitrah', cap: null, be: 'Bahagian B', jenis: 'rebat' }
+];
+// k: kod, g: kumpulan, n: nama, cap: had kecil dalam kumpulan, h: syarat ringkas, d: dokumen yang perlu disimpan
+var CUKAI_KAT_ = [
+  { k: 'IBU', g: 'IBU', n: 'Rawatan, pergigian & penjaga ibu bapa', h: 'Ibu bapa atau datuk nenek tinggal di Malaysia dan dirawat di Malaysia.', d: 'Resit rasmi dan pengesahan pengamal perubatan berdaftar' },
+  { k: 'IBU_SARING', g: 'IBU', n: 'Pemeriksaan penuh & vaksin ibu bapa', cap: 1000, h: 'Had RM1,000 dalam had RM8,000.', d: 'Resit klinik atau hospital' },
+  { k: 'OKU', g: 'OKU', n: 'Peralatan sokongan OKU', h: 'OKU berdaftar dengan JKM. Cermin mata tidak termasuk.', d: 'Resit dan kad OKU' },
+  { k: 'BELAJAR', g: 'BELAJAR', n: 'Yuran pengajian sendiri', h: 'Kursus dan institusi yang diiktiraf. Untuk diri sendiri sahaja.', d: 'Resit yuran institusi' },
+  { k: 'KURSUS', g: 'BELAJAR', n: 'Kursus kemahiran sendiri', cap: 2000, h: 'Had RM2,000 dalam had RM7,000. Penganjur mesti diiktiraf.', d: 'Resit penganjur kursus' },
+  { k: 'SAKIT', g: 'SIHAT', n: 'Penyakit serius', h: 'Contoh: kanser, buah pinggang, jantung. Rawatan biasa seperti demam tidak termasuk.', d: 'Resit dan perakuan pengamal perubatan berdaftar MPM' },
+  { k: 'SUBUR', g: 'SIHAT', n: 'Rawatan kesuburan', h: 'Diri atau pasangan. Mesti berkahwin.', d: 'Resit dan perakuan pengamal perubatan berdaftar MPM' },
+  { k: 'VAKSIN', g: 'SIHAT', n: 'Vaksin', cap: 1000, h: 'Vaksin yang berdaftar dengan KKM.', d: 'Resit yang menyatakan nama vaksin' },
+  { k: 'GIGI', g: 'SIHAT', n: 'Pemeriksaan & rawatan gigi', cap: 1000, h: 'Doktor gigi berdaftar dengan Majlis Pergigian Malaysia.', d: 'Resit klinik gigi' },
+  { k: 'SARING', g: 'SIHAT', n: 'Pemeriksaan penuh, saringan & kesihatan mental', cap: 1000, h: 'Termasuk alat ujian kendiri seperti glukometer.', d: 'Resit hospital, klinik atau farmasi' },
+  { k: 'DIDIK', g: 'SIHAT', n: 'Kurang upaya pembelajaran anak', cap: 10000, h: 'Penilaian, intervensi awal atau pemulihan. Anak 18 tahun ke bawah.', d: 'Resit pengamal berdaftar' },
+  { k: 'GAYA', g: 'GAYA', n: 'Buku, telefon, komputer, internet & kursus', h: 'Kegunaan sendiri, bukan perniagaan. Bil internet mesti atas nama yang menuntut.', d: 'Resit atau bil bulanan internet' },
+  { k: 'SUKAN', g: 'SUKAN', n: 'Peralatan sukan, gim & fasiliti', h: 'Pakaian sukan tidak termasuk.', d: 'Resit kedai, gim atau penganjur' },
+  { k: 'SUSU', g: 'SUSU', n: 'Peralatan penyusuan susu ibu', h: 'Isteri sahaja, anak 2 tahun ke bawah, sekali setiap 2 tahun taksiran.', d: 'Resit pembelian' },
+  { k: 'TASKA', g: 'TASKA', n: 'Yuran taska, tadika atau transit', h: 'Tempat berdaftar. Taska dan tadika: anak 6 tahun ke bawah. Transit: 12 tahun ke bawah. Suami atau isteri sahaja, bukan kedua-duanya.', d: 'Resit yuran bulanan dan sijil lahir atau MyKid' },
+  { k: 'SSPN', g: 'SSPN', n: 'Simpanan bersih SSPN', h: 'Jumlah simpanan tolak pengeluaran dalam tahun yang sama.', d: 'Penyata SSPN' },
+  { k: 'NYAWA', g: 'NYAWA', n: 'Insurans nyawa / takaful keluarga', cap: 3000, h: 'Termasuk polisi anak mulai 2026. Penjawat awam berpencen mempunyai kiraan had yang berbeza: semak nota G17.', d: 'Penyata premium tahunan' },
+  { k: 'KWSP', g: 'NYAWA', n: 'Caruman KWSP', cap: 4000, h: 'Ambil jumlah daripada borang EA.', d: 'Borang EA atau penyata KWSP' },
+  { k: 'PRS', g: 'PRS', n: 'PRS atau anuiti tertunda', h: '', d: 'Penyata PRS' },
+  { k: 'INSMED', g: 'INSMED', n: 'Insurans perubatan atau pendidikan', h: 'Kad perubatan: bahagian premium perubatan sahaja.', d: 'Penyata premium tahunan' },
+  { k: 'PERKESO', g: 'PERKESO', n: 'Caruman PERKESO & SIP', h: 'Ambil jumlah daripada borang EA atau slip gaji.', d: 'Borang EA' },
+  { k: 'HIJAU', g: 'HIJAU', n: 'Pengecas EV, CCTV, mesin kompos atau pengisar sisa', h: 'Kegunaan rumah. CCTV dan pengisar: sekali dalam 2026–2027. Kompos: sekali setiap 3 tahun.', d: 'Resit pembelian' },
+  { k: 'RUMAH', g: 'RUMAH', n: 'Faedah pinjaman rumah pertama', h: 'SPA 1 Jan 2025 hingga 31 Dis 2027 dan didiami sendiri. Had RM7,000 jika harga sehingga RM500,000, atau RM5,000 jika sehingga RM750,000.', d: 'Penyata faedah bank dan SPA' },
+  { k: 'LANCONG', g: 'LANCONG', n: 'Tiket masuk tempat pelancongan & budaya', h: 'Muzium, zoo, taman tema, program seni. Hotel dan pengangkutan tidak termasuk.', d: 'Resit atau tiket masuk' },
+  { k: 'DERMA', g: 'DERMA', n: 'Derma kepada institusi diluluskan', h: 'Institusi yang diluluskan HASiL. Ditolak daripada pendapatan, bukan pelepasan. Ada had peratus.', d: 'Resit rasmi dengan nombor kelulusan' },
+  { k: 'ZAKAT', g: 'ZAKAT', n: 'Zakat & fitrah', h: 'Rebat: menolak cukai ringgit demi ringgit. Zakat potongan gaji ada dalam borang EA.', d: 'Resit pusat zakat atau borang EA' }
+];
+function cukaiKat_(k) { return CUKAI_KAT_.filter(function (c) { return c.k === k; })[0] || null; }
+
+MODULES_.cukai = {
+  title: 'Cukai (jumlah daripada penyata)', sheet: 'Cukai_Penyata', prefix: 'ck_',
+  titleOf: function (o) { var c = cukaiKat_(o.code); return (c ? c.n : o.code) + ' ' + o.year + ' (RM ' + Number(o.amount || 0).toFixed(2) + ')'; },
+  fields: [
+    fld_('year', 'Tahun taksiran', 'num', { req: true, fmt: '0' }),
+    fld_('who', 'Dituntut oleh', 'select', { opts: ['Suami', 'Isteri'] }),
+    fld_('code', 'Jenis', 'text', { req: true, max: 20 }),
+    fld_('amount', 'Jumlah (RM)', 'num', { req: true, fmt: '0.00' }),
+    fld_('note', 'Catatan', 'text', { max: 200 }),
+    fld_('link', 'Penyata', 'url', {})
+  ],
+  beforeSave: function (v) {
+    if (!cukaiKat_(v.code)) throw new Error('Jenis pelepasan tidak sah.');
+    if (!(v.year >= 2020 && v.year <= 2100)) throw new Error('Tahun tidak sah.');
+  }
+};
+
+// Kemaskan medan cukai pada satu belanja sebelum disimpan
+function cukaiKemas_(v) {
+  if (v.type && v.type !== 'Perbelanjaan') v.tax = '';
+  if (v.tax && v.tax !== 'X' && !cukaiKat_(v.tax)) v.tax = '';
+  if (!v.tax || v.tax === 'X') { v.taxAmt = ''; v.taxWho = ''; return v; }
+  if (PIN_WHO_.indexOf(v.taxWho) < 0) v.taxWho = PIN_WHO_.indexOf(v.who) > -1 ? v.who : (CURRENT_WHO_ || 'Suami');
+  if (v.taxAmt !== '' && v.taxAmt != null && Number(v.taxAmt) >= Number(v.amount)) v.taxAmt = '';   // kosong = jumlah penuh
+  return v;
+}
+function cukaiAmaun_(t) { return r2_(t.taxAmt === '' || t.taxAmt == null ? t.amount : Math.min(Number(t.taxAmt) || 0, Number(t.amount) || 0)); }
+
+// Teka jenis pelepasan daripada catatan, barang dan kategori. Cadangan sahaja; pengguna mesti mengesahkan.
+var CUKAI_TEKA_ = [
+  ['ZAKAT', /\b(zakat|fitrah)\b/],
+  ['TASKA', /\b(taska|tadika|tabika|nurser[iy]|kindergarten|pusat jagaan|transit)\b/],
+  ['SSPN', /\bsspn\b/],
+  ['PRS', /\bprs\b|persaraan swasta/],
+  ['VAKSIN', /\b(vaksin|vaccine|vaccination|imunisasi)\b/],
+  ['GIGI', /\b(gigi|dental|dentist|pergigian)\b/],
+  ['SARING', /\b(saringan|medical check|check-?up|pemeriksaan penuh|glukometer|glucometer|kaunseling|psikologi)\b/],
+  ['INSMED', /\b(medical card|kad perubatan)\b|(insurans|takaful) (perubatan|pendidikan|hospital)/],
+  ['SUSU', /\b(pam susu|breast ?pump|spectra)\b/],
+  ['HIJAU', /\b(cctv|ev charger|pengecas ev|kompos|composter)\b/],
+  ['LANCONG', /\b(zoo|muzium|museum|taman tema|theme park|water ?park|legoland|aquaria|sunway lagoon|taman negara|geopark)\b/],
+  ['SUKAN', /\b(gym|gim|decathlon|futsal|badminton|raket|dumbbell|treadmill|kolam renang|yuran larian)\b/],
+  ['GAYA', /\b(buku|popular|mph|kinokuniya|bookstore|laptop|komputer|computer|ipad|iphone|tablet|smartphone|telefon bimbit|unifi|internet|broadband|jalur lebar|surat khabar|majalah)\b/],
+  ['NYAWA', /\b(takaful|insurans|insurance|prudential|great eastern|etiqa|allianz|\baia\b)\b/],
+  ['BELAJAR', /yuran (universiti|pengajian|semester|sarjana|master|phd|ijazah)/],
+  ['DERMA', /\b(derma|waqaf|wakaf|tabung bencana)\b/]
+];
+var CUKAI_BUKAN_ = /buku latihan|buku tulis|ubat gigi|berus gigi/g;
+function cukaiTeka_(t) {
+  if (txType_(t) !== 'Perbelanjaan') return '';
+  // Bayaran hutang dan minyak tidak pernah boleh dituntut; insurans atau servis kenderaan juga tidak
+  if (/^(HUTANG|KAD):/.test(t.ref || '') || t.category === 'Kenderaan' || t.category === 'Minyak & Tol' || t.category === 'Ansuran & Hutang') return '';
+  var s = (String(t.note || '') + ' ' + (t.category === 'Dapur' ? '' : String(t.items || ''))).toLowerCase().replace(CUKAI_BUKAN_, ' ');
+  if (/kereta|motosikal|\bmotor\b|road ?tax|kenderaan/.test(s)) return '';
+  for (var i = 0; i < CUKAI_TEKA_.length; i++) if (CUKAI_TEKA_[i][1].test(s)) return CUKAI_TEKA_[i][0];
+  return '';
+}
+
+// Pengiraan tulen. list: [{ k, amt }] bagi seorang. Pulangan ikut kumpulan: dibelanjakan dan jumlah untuk diisi (selepas had).
+function cukaiKira_(list, year) {
+  var by = {};
+  list.forEach(function (x) { by[x.k] = r2_((by[x.k] || 0) + (Number(x.amt) || 0)); });
+  return CUKAI_GRP_.filter(function (g) { return !g.tt || g.tt === year; }).map(function (g) {
+    var spent = 0, isi = 0, kat = CUKAI_KAT_.filter(function (c) { return c.g === g.g; }).map(function (c) {
+      var s = by[c.k] || 0, a = c.cap ? Math.min(s, c.cap) : s;
+      spent += s; isi += a;
+      return { k: c.k, spent: r2_(s), isi: r2_(a) };
+    });
+    return { g: g.g, spent: r2_(spent), isi: r2_(g.cap == null ? isi : Math.min(isi, g.cap)), kat: kat };
+  });
+}
+
+function cukaiTahun_(y) {
+  y = Math.round(Number(y)) || Number(todayKey_().substring(0, 4));
+  if (y < 2020 || y > 2100) throw new Error('Tahun tidak sah.');
+  return y;
+}
+
+// Semua rekod bertanda bagi satu tahun: belanja dan jumlah daripada penyata
+function cukaiRekod_(year) {
+  var ys = String(year), rawat = null, out = [], teka = [], tahun = {};
+  modRows_('belanja').forEach(function (t) {
+    var y = String(t.date).substring(0, 4);
+    if (/^\d{4}$/.test(y)) tahun[y] = 1;
+    if (y !== ys || txType_(t) !== 'Perbelanjaan') return;
+    // Resit rawatan disimpan pada rekod Kesihatan, bukan pada belanja
+    var files = t.receipt ? [t.receipt] : [], m = /^SIHAT:(.+)$/.exec(t.ref || '');
+    if (m) {
+      if (!rawat) { rawat = {}; modRows_('rawatan').forEach(function (r) { rawat[r.id] = r; }); }
+      if (rawat[m[1]]) dokFiles_(rawat[m[1]]).forEach(function (f) { files.push(f.u); });
+    }
+    if (t.tax === 'X') return;
+    if (t.tax) { out.push({ id: t.id, k: t.tax, who: t.taxWho || t.who || 'Suami', amt: cukaiAmaun_(t), date: t.date, note: t.note || t.category, files: files, rec: t }); return; }
+    var g = cukaiTeka_(t);
+    if (g) teka.push({ id: t.id, k: g, who: t.who || CURRENT_WHO_, date: t.date, note: t.note || t.category, amt: Number(t.amount) || 0, files: files, rec: t });
+  });
+  modRows_('cukai').forEach(function (o) {
+    tahun[o.year] = 1;
+    if (Number(o.year) !== year) return;
+    out.push({ id: o.id, k: o.code, who: o.who, amt: Number(o.amount) || 0, date: '', note: o.note || 'Daripada penyata', files: o.link ? [o.link] : [], manual: true, rec: o });
+  });
+  out.sort(function (a, b) { return a.date < b.date ? -1 : a.date > b.date ? 1 : 0; });
+  teka.sort(function (a, b) { return b.amt - a.amt; });
+  return { list: out.filter(function (x) { return cukaiKat_(x.k); }), teka: teka, tahun: tahun };
+}
+
+function cukaiData(year) {
+  return api_(function () {
+    year = cukaiTahun_(year);
+    var r = cukaiRekod_(year), now = Number(todayKey_().substring(0, 4)), kira = {};
+    r.tahun[now] = 1;
+    PIN_WHO_.forEach(function (w) { kira[w] = cukaiKira_(r.list.filter(function (x) { return x.who === w; }).map(function (x) { return { k: x.k, amt: x.amt }; }), year); });
+    var akhir = year + '-12-31', anak = modRows_('anak').filter(function (a) { return a.birth && a.birth <= akhir && diffDays_(a.birth, akhir) < 18 * 365.25; }).map(function (a) { return a.name; });
+    var kumpul = {}; try { kumpul = JSON.parse(prop_('CUKAI_KUMPUL_' + year) || '{}') || {}; } catch (e) {}
+    return { success: true, year: year, tt: CUKAI_TT_, today: todayKey_(), years: Object.keys(r.tahun).map(Number).filter(function (y) { return y <= now; }).sort(function (a, b) { return b - a; }),
+             grp: CUKAI_GRP_, kat: CUKAI_KAT_, list: r.list, teka: r.teka.slice(0, 40), tekaN: r.teka.length, kira: kira, anak: anak, kumpul: kumpul };
+  });
+}
+
+// Tanda (atau tolak dengan 'X', atau kosongkan dengan '') satu belanja
+function cukaiTanda(id, p) {
+  return write_(function () {
+    p = p || {};
+    var row = findRow_(getSheet_(modCfg_('belanja')), id), o = row ? modFindObj_('belanja', id) : null;
+    if (!o) throw new Error('Transaksi tidak dijumpai.');
+    o.tax = str_(p.tax, 20); o.taxWho = str_(p.who, 20); o.taxAmt = p.amt === undefined ? '' : p.amt;
+    modWriteObj_('belanja', row, cukaiKemas_(o));
+    return { success: true };
+  });
+}
+
+// ---------- Kumpul resit ----------
+// Salinan semua resit disusun dalam Drive: Hub Rumah Tangga - Cukai / Cukai 2026 / Suami / G9 Gaya hidup / ...
+// Boleh dijalankan berulang kali: hanya resit baharu disalin. Salinan bagi rekod yang tidak lagi ditanda dibuang.
+// Fail lain yang anda letak sendiri dalam folder itu tidak disentuh.
+var CUKAI_MS_ = 240000;   // had masa satu larian (had Apps Script ialah 6 minit)
+var CUKAI_FAIL_RE_ = / #[A-Za-z0-9_-]{8}\.[a-z0-9]{2,5}$/i;
+function cukaiFolderAkar_() {
+  var id = prop_('CUKAI_FOLDER_ID'), f = null;
+  if (id) { try { f = DriveApp.getFolderById(id); if (f.isTrashed()) f = null; } catch (e) { f = null; } }
+  if (!f) { f = DriveApp.createFolder('Hub Rumah Tangga - Cukai'); PropertiesService.getScriptProperties().setProperty('CUKAI_FOLDER_ID', f.getId()); }
+  return f;
+}
+function cukaiSub_(parent, name) { var it = parent.getFoldersByName(name); return it.hasNext() ? it.next() : parent.createFolder(name); }
+function cukaiNama_(s, n) { return String(s || '').replace(/[\\\/:*?"<>|#\r\n]/g, ' ').replace(/\s{2,}/g, ' ').trim().substring(0, n).trim(); }
+
+function cukaiKumpul(year) {
+  return api_(function () {
+    year = cukaiTahun_(year);
+    var cache = CacheService.getScriptCache();
+    if (cache.get('cukai_kumpul')) throw new Error('Resit sedang dikumpulkan. Cuba lagi selepas beberapa minit.');
+    cache.put('cukai_kumpul', '1', 360);
+    try { return cukaiKumpul_(year); } finally { cache.remove('cukai_kumpul'); }
+  });
+}
+function cukaiKumpul_(year) {
+  var t0 = Date.now(), r = cukaiRekod_(year), base = cukaiSub_(cukaiFolderAkar_(), 'Cukai ' + year);
+  var res = { baharu: 0, jumlah: 0, tiada: 0, luar: 0, gagal: [], more: false, url: base.getUrl() };
+  PIN_WHO_.forEach(function (w) {
+    var mine = r.list.filter(function (x) { return x.who === w; }), wf = null, folders = {};
+    if (!mine.length && !base.getFoldersByName(w).hasNext()) return;
+    wf = cukaiSub_(base, w);
+    var it = wf.getFolders();
+    while (it.hasNext()) { var f0 = it.next(); folders[f0.getName()] = f0; }
+    var mahu = {};
+    mine.forEach(function (x) {
+      var g = CUKAI_GRP_.filter(function (z) { return z.g === cukaiKat_(x.k).g; })[0], fn = cukaiNama_((g.be ? g.be + ' ' : '') + g.n, 80);
+      mahu[fn] = mahu[fn] || {};
+      if (!x.files.length) { res.tiada++; return; }
+      x.files.forEach(function (u) {
+        var m = /[-\w]{25,}/.exec(String(u));
+        if (!m || !/google\.com/.test(u)) { res.luar++; return; }
+        mahu[fn][m[0] + '|' + x.id] = { src: m[0], x: x };
+      });
+    });
+    Object.keys(folders).forEach(function (fn) { if (!mahu[fn]) mahu[fn] = {}; });   // folder yang kini kosong: salinan lama dibuang
+    Object.keys(mahu).forEach(function (fn) {
+      var want = mahu[fn], keys = Object.keys(want), ada = {}, guna = {};
+      if (!keys.length && !folders[fn]) return;
+      var dest = folders[fn] || wf.createFolder(fn), fi = dest.getFiles();
+      while (fi.hasNext()) { var f = fi.next(); if (CUKAI_FAIL_RE_.test(f.getName())) ada[f.getName().replace(/\.[^.]+$/, '')] = f; }
+      keys.forEach(function (k) {
+        var x = want[k].x, tag = sha_(k).substring(0, 8);
+        var nm = cukaiNama_((x.date || String(year)) + ' ' + x.note, 70) + ' RM' + x.amt.toFixed(2) + ' #' + tag;
+        res.jumlah++;
+        guna[nm] = true;
+        if (ada[nm]) return;
+        if (Date.now() - t0 > CUKAI_MS_) { res.more = true; res.jumlah--; return; }
+        try {
+          var src = DriveApp.getFileById(want[k].src), ext = (/\.([a-z0-9]{2,5})$/i.exec(src.getName()) || [])[1] || (/pdf/.test(src.getMimeType()) ? 'pdf' : /png/.test(src.getMimeType()) ? 'png' : 'jpg');
+          src.makeCopy(nm + '.' + ext, dest);
+          res.baharu++;
+        } catch (e) { res.jumlah--; res.gagal.push(x.note + (x.date ? ' (' + x.date + ')' : '')); console.error('kumpul cukai', e); }
+      });
+      if (!res.more) Object.keys(ada).forEach(function (nm) { if (!guna[nm]) { try { ada[nm].setTrashed(true); } catch (e) {} } });
+    });
+    // Ringkasan PDF: apa yang perlu diisi, dengan senarai resit
+    if (mine.length) {
+      var nmPdf = 'Ringkasan cukai ' + year + ' - ' + w + '.pdf', old = wf.getFilesByName(nmPdf);
+      try {
+        var blob = Utilities.newBlob(cukaiHtml_(year, w, mine), 'text/html', 'ringkasan.html').getAs('application/pdf').setName(nmPdf);
+        while (old.hasNext()) old.next().setTrashed(true);
+        wf.createFile(blob);
+      } catch (e) { res.gagal.push(nmPdf); console.error('pdf cukai', e); }
+    }
+  });
+  res.at = fmt_(new Date(), 'dd/MM/yyyy HH:mm');
+  PropertiesService.getScriptProperties().setProperty('CUKAI_KUMPUL_' + year, JSON.stringify({ url: res.url, at: res.at, n: res.jumlah }));
+  res.success = true;
+  return res;
+}
+function cukaiHtml_(year, who, mine) {
+  var e = function (s) { return String(s == null ? '' : s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;'); };
+  var rm = function (n) { return Number(n || 0).toFixed(2).replace(/\B(?=(\d{3})+(?!\d))/g, ','); };
+  var kira = cukaiKira_(mine.map(function (x) { return { k: x.k, amt: x.amt }; }), year), h = '';
+  h += '<html><head><meta charset="utf-8"><style>body{font-family:Arial,sans-serif;font-size:11px}h1{font-size:18px}h2{font-size:14px;margin-top:22px}table{border-collapse:collapse;width:100%}td,th{border:1px solid #bbb;padding:5px;text-align:left;vertical-align:top}.r{text-align:right;white-space:nowrap}</style></head><body>';
+  h += '<h1>Ringkasan cukai ' + year + ': ' + e(who) + '</h1><p>Dijana oleh Hub Rumah pada ' + todayKey_() + '. Had Tahun Taksiran ' + CUKAI_TT_ + '. Ruang ialah rujukan Borang BE 2025. Semak dengan e-Filing HASiL sebelum menghantar.</p>';
+  h += '<h2>Jumlah untuk diisi</h2><table><tr><th>Ruang</th><th>Perkara</th><th class="r">Dibelanjakan (RM)</th><th class="r">Had (RM)</th><th class="r">Isi (RM)</th></tr>';
+  kira.forEach(function (k) {
+    if (!(k.spent > 0)) return;
+    var g = CUKAI_GRP_.filter(function (z) { return z.g === k.g; })[0];
+    h += '<tr><td>' + e(g.be || 'Baharu') + '</td><td>' + e(g.n) + '</td><td class="r">' + rm(k.spent) + '</td><td class="r">' + (g.cap == null ? '-' : rm(g.cap)) + '</td><td class="r"><b>' + rm(k.isi) + '</b></td></tr>';
+  });
+  h += '</table><h2>Senarai resit</h2><table><tr><th>Tarikh</th><th>Catatan</th><th>Jenis</th><th class="r">Jumlah (RM)</th><th>Resit</th></tr>';
+  mine.forEach(function (x) { h += '<tr><td>' + e(x.date || 'Penyata') + '</td><td>' + e(x.note) + '</td><td>' + e(cukaiKat_(x.k).n) + '</td><td class="r">' + rm(x.amt) + '</td><td>' + (x.files.length ? 'Ada' : 'TIADA') + '</td></tr>'; });
+  return h + '</table><p>Simpan resit dan dokumen sokongan selama 7 tahun.</p></body></html>';
+}
+
+// ==========================================
+// LAPORAN SETAHUN
+// ==========================================
+// Tahun kalendar. Tahun semasa dibandingkan dengan tempoh yang sama (1 Jan hingga tarikh hari ini) tahun lepas.
+function kiraTahun_(txns, year, today) {
+  var amt = function (t) { return Number(t.amount) || 0; }, ys = String(year), yl = String(year - 1);
+  var semasa = today.substring(0, 4) === ys, had = semasa ? today.substring(5) : '12-31';
+  var bulan = [], cat = {}, prev = {}, tot = { income: 0, expense: 0 }, lalu = { income: 0, expense: 0 }, top = [], tahun = {}, pertama = '';
+  for (var i = 1; i <= 12; i++) { var m = ('0' + i).slice(-2); bulan.push({ start: ys + '-' + m + '-01', end: ys + '-' + m + '-' + ('0' + new Date(year, i, 0).getDate()).slice(-2), income: 0, expense: 0 }); }
+  txns.forEach(function (t) {
+    var d = String(t.date), y = d.substring(0, 4), ty = txType_(t), k = ty === 'Pendapatan' ? 'income' : ty === 'Perbelanjaan' ? 'expense' : '';
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(d) || !k) return;
+    tahun[y] = 1;
+    if (y === ys) {
+      if (d.substring(5) > had) return;
+      bulan[Number(d.substring(5, 7)) - 1][k] += amt(t); tot[k] += amt(t);
+      if (k === 'expense') { var c = t.category || 'Lain-lain'; cat[c] = (cat[c] || 0) + amt(t); top.push(t); }
+    } else if (y === yl) {
+      if (!pertama || d < pertama) pertama = d;
+      if (d.substring(5) > had) return;
+      lalu[k] += amt(t);
+      if (k === 'expense') { var c2 = t.category || 'Lain-lain'; prev[c2] = (prev[c2] || 0) + amt(t); }
+    }
+  });
+  Object.keys(prev).forEach(function (c) { if (!(c in cat)) cat[c] = 0; });
+  bulan.forEach(function (b) { b.income = r2_(b.income); b.expense = r2_(b.expense); });
+  var aktif = bulan.filter(function (b) { return b.income || b.expense; }).length;
+  return {
+    year: year, semasa: semasa, hingga: ys + '-' + had, bulan: semasa ? bulan.slice(0, Number(today.substring(5, 7))) : bulan, income: r2_(tot.income), expense: r2_(tot.expense),
+    // lalu.mula: tarikh rekod pertama tahun lepas, supaya app boleh memberi amaran jika tahun lepas tidak lengkap
+    lalu: lalu.income || lalu.expense ? { income: r2_(lalu.income), expense: r2_(lalu.expense), mula: pertama } : null, purata: aktif ? r2_(tot.expense / aktif) : 0, aktif: aktif,
+    cats: Object.keys(cat).map(function (c) { return { name: c, amount: r2_(cat[c]), prev: r2_(prev[c] || 0) }; }).sort(function (a, b) { return b.amount - a.amount || b.prev - a.prev; }),
+    top: top.sort(function (a, b) { return amt(b) - amt(a); }).slice(0, 10).map(function (t) { return { date: t.date, note: t.note || t.category, category: t.category, amount: amt(t), who: t.who || '' }; }),
+    years: Object.keys(tahun).map(Number).sort(function (a, b) { return b - a; })
+  };
+}
+function laporanTahun(year) {
+  return api_(function () {
+    var today = todayKey_(), r = kiraTahun_(modRows_('belanja'), cukaiTahun_(year), today), now = Number(today.substring(0, 4));
+    r.years = r.years.filter(function (y) { return y <= now; });
+    if (r.years.indexOf(now) < 0) r.years.unshift(now);
+    r.success = true;
+    return r;
+  });
+}
 
 // ==========================================
 // PINDAH "PERKARA INGIN DIBUAT" DARI WISHLIST KE TUGASAN
@@ -5585,7 +5966,7 @@ function bilData() {
 }
 
 function budgetSummary() {
-  return write_(function () { return budgetCore_(CURRENT_WHO_ || 'Suami'); });
+  return api_(function () { var r = budgetCore_(CURRENT_WHO_ || 'Suami'); selepasTulis_(); return r; });   // kunci diambil hanya apabila ada rekod automatik
 }
 
 function budgetCore_(meWho) {
