@@ -20,7 +20,7 @@
  * Lajur Sheet mengikut susunan medan; menyisip di tengah akan menyebabkan data lama tersalah lajur.
  */
 
-var VERSI_MODUL_ = '2026-12-24a';   // mesti sama dengan VERSI_CODE_ (Code.gs) dan VERSI_UI (Index.html)
+var VERSI_MODUL_ = '2026-12-24b';   // mesti sama dengan VERSI_CODE_ (Code.gs) dan VERSI_UI (Index.html)
 
 var EXP_CATS_ = ['Dapur', 'Anak', 'Bil', 'Kenderaan', 'Rumah', 'Makan Luar', 'Kesihatan', 'Pendidikan', 'Lain-lain'];
 var DAYS_MY_ = ['Isnin', 'Selasa', 'Rabu', 'Khamis', 'Jumaat', 'Sabtu', 'Ahad'];
@@ -3374,6 +3374,15 @@ function tarikhAll_(today) {
                  date: o.useBy, days: dd, remind: 1, bah: 'Dapur', who: '', notify: dd === 1 || dd === 0, rec: { id: o.id, name: o.name } });
     });
   } catch (eL) { console.error('lauk tarikh', eL); }
+  // Perjalanan akan datang: ingatkan 3 hari awal, sehari awal dan pada hari bertolak
+  try {
+    modRows_('jalan').forEach(function (o) {
+      if (!o.start || o.start < today) return;
+      var j = jalanKemas_(o), dd = diffDays_(today, o.start), baki = j.n - j.siap;
+      out.push({ mod: 'jalan', id: o.id, sub: '', title: '🧳 ' + o.title + (baki ? ': ' + baki + ' perkara belum siap' : ': semua sudah siap'),
+                 date: o.start, days: dd, remind: 3, bah: 'Keluarga', who: '', notify: dd === 3 || dd <= 1, rec: { id: o.id, name: o.title } });
+    });
+  } catch (eJ) { console.error('jalan tarikh', eJ); }
   // Bajet Q9: bayar penuh kad kredit sebelum tarikh akhir
   try {
     var kads = modRows_('akaun').filter(function (a) { return a.kind === 'Kad kredit' && Number(a.stmtDay) > 0; });
@@ -3708,7 +3717,8 @@ function searchAll(q) {
       var m = MODULES_[key];
       if (key === 'bajet') return;
       modRows_(key).filter(key === 'belanja' ? visibleTxn_ : function () { return true; }).forEach(function (o) {
-        var hay = m.fields.filter(function (f) { return !f.hide || f.t !== 'num'; }).map(function (f) { return o[f.k]; }).join(' ').toLowerCase();
+        var hay = m.fields.filter(function (f) { return !f.hide || f.t !== 'num'; })
+          .map(function (f) { return key === 'jalan' && f.k === 'items' ? jalanItems_(o.items).map(function (x) { return x.t; }).join(' ') : o[f.k]; }).join(' ').toLowerCase();
         if (hay.indexOf(q) > -1 && hits.length < 60) hits.push({ mod: key, id: o.id, title: m.titleOf(o), sub: m.title });
       });
     });
@@ -5888,6 +5898,147 @@ function computeBudget_(o) {
 }
 
 // Ringkasan kewangan untuk app (Hari Ini & halaman Bajet)
+// ==========================================
+// PERJALANAN: SENARAI SEMAK BALIK KAMPUNG / BERCUTI
+// ==========================================
+// Satu baris = satu perjalanan. items = JSON [{ i: id, g: kumpulan, t: perkara, d: 1 jika siap }].
+// Tanda dihantar mengikut id perkara supaya dua telefon boleh menanda senarai yang sama serentak.
+var JALAN_KUMP_ = ['Dokumen & wang', 'Pakaian', 'Barang mandi', 'Barang anak', 'Ubat', 'Peranti', 'Makanan', 'Kereta', 'Rumah sebelum keluar', 'Lain-lain'];
+var JALAN_MAX_ = 150;
+var JALAN_ASAS_ = {
+  'Dokumen & wang': ['MyKad dan lesen memandu', 'Wang tunai', 'Kad bank', "Kad Touch 'n Go"],
+  'Pakaian': ['Baju harian', 'Baju tidur', 'Pakaian dalam', 'Tudung', 'Stoking dan kasut', 'Telekung, sejadah dan kain pelikat'],
+  'Barang mandi': ['Berus dan ubat gigi', 'Sabun dan syampu', 'Tuala'],
+  'Ubat': ['Ubat harian', 'Ubat demam dan selsema', 'Minyak angin', 'Plaster luka'],
+  'Peranti': ['Pengecas telefon', 'Power bank'],
+  'Makanan': ['Air minuman', 'Snek perjalanan'],
+  'Rumah sebelum keluar': ['Tutup gas', 'Tutup suis yang tidak digunakan', 'Tutup paip air', 'Buang sampah', 'Semak makanan dalam peti sejuk', 'Kunci tingkap', 'Kunci pintu dan pagar']
+};
+var JALAN_JENIS_ = {
+  'Balik kampung': { 'Lain-lain': ['Buah tangan untuk keluarga', 'Baju kenduri atau baju raya'] },
+  'Bercuti (hotel)': { 'Dokumen & wang': ['Pengesahan tempahan hotel', 'Tiket masuk tempat menarik'], 'Pakaian': ['Baju mandi'], 'Lain-lain': ['Beg plastik untuk baju kotor', 'Payung'] },
+  'Luar negara': { 'Dokumen & wang': ['Pasport (sah lebih 6 bulan)', 'Tiket penerbangan', 'Pengesahan tempahan hotel', 'Visa, jika perlu', 'Insurans perjalanan', 'Mata wang asing'],
+                   'Peranti': ['Penyesuai plag', 'SIM perayauan atau eSIM'], 'Lain-lain': ['Timbang bagasi'] }
+};
+var JALAN_ANAK_ = { 'Dokumen & wang': ['MyKid atau salinan sijil lahir'],
+  'Barang anak': ['Lampin pakai buang', 'Tisu basah', 'Susu dan botol', 'Baju lebih', 'Selimut atau bantal kecil', 'Mainan atau buku', 'Stroller atau baby carrier'], 'Ubat': ['Ubat demam anak dan termometer'] };
+var JALAN_KERETA_ = ['Angin tayar dan tayar simpanan', 'Minyak hitam', 'Air radiator dan air wiper', 'Lampu dan wiper', 'Isi minyak', "Baki Touch 'n Go", 'Road tax dan insurans masih sah'];
+var JALAN_KERUSI_ = 'Kerusi keselamatan anak dipasang';
+
+function jalanItems_(s) {
+  try { var a = JSON.parse(s || '[]'); return Array.isArray(a) ? a.filter(function (x) { return x && x.i && x.t; }) : []; } catch (e) { return []; }
+}
+function jalanIdBaru_(items) {
+  var n = 0;
+  items.forEach(function (x) { n = Math.max(n, parseInt(String(x.i).substring(1), 36) || 0); });
+  return function () { return 'p' + (++n).toString(36); };
+}
+function jalanSenarai_(jenis, anak, kereta) {
+  var out = [], id = jalanIdBaru_([]), T = JALAN_JENIS_[jenis] || {};
+  JALAN_KUMP_.forEach(function (g) {
+    var l = (JALAN_ASAS_[g] || []).concat(T[g] || []);
+    if (anak) l = l.concat(JALAN_ANAK_[g] || []);
+    if (kereta && g === 'Kereta') l = l.concat(JALAN_KERETA_, anak ? [JALAN_KERUSI_] : []);
+    if (!kereta && g === 'Dokumen & wang') l = l.filter(function (t) { return !/Touch 'n Go/.test(t); });
+    l.forEach(function (t) { out.push({ i: id(), g: g, t: t }); });
+  });
+  return out;
+}
+
+MODULES_.jalan = {
+  title: 'Perjalanan', sheet: 'Perjalanan', prefix: 'jl_',
+  titleOf: function (o) { return '🧳 ' + o.title; },
+  fields: [
+    fld_('title', 'Nama perjalanan', 'text', { req: true, max: 80 }),
+    fld_('start', 'Bertolak', 'date', { req: true }),
+    fld_('end', 'Balik', 'date', {}),
+    fld_('items', 'Senarai semak (auto)', 'long', { max: 45000, hide: true })
+  ],
+  beforeSave: function (v) {
+    if (!v.end) v.end = v.start;
+    if (v.end < v.start) throw new Error('Tarikh balik tidak boleh sebelum tarikh bertolak.');
+    v.items = JSON.stringify(jalanItems_(v.items).slice(0, JALAN_MAX_));
+  }
+};
+
+function jalanKemas_(o) {
+  var it = jalanItems_(o.items);
+  return { id: o.id, title: o.title, start: o.start, end: o.end || o.start, items: it, n: it.length, siap: it.filter(function (x) { return x.d; }).length };
+}
+// Ubah satu perjalanan di dalam kunci, sentiasa bermula dengan data terkini dalam Sheet
+function jalanUbah_(id, fn) {
+  return write_(function () {
+    var o = modFindObj_('jalan', id);
+    if (!o) throw new Error('Perjalanan tidak dijumpai. Mungkin sudah dipadam.');
+    var it = jalanItems_(o.items), r = fn(o, it);
+    o.items = JSON.stringify(r || it);
+    MODULES_.jalan.beforeSave(o);
+    modWriteObj_('jalan', findRow_(getSheet_(modCfg_('jalan')), o.id), o);
+    return { success: true, trip: jalanKemas_(o) };
+  });
+}
+
+function jalanData() {
+  return api_(function () {
+    return { success: true, today: todayKey_(), kump: JALAN_KUMP_, jenis: Object.keys(JALAN_JENIS_), trips: modRows_('jalan').map(jalanKemas_) };
+  });
+}
+// p: { title, start, end, jenis, anak, kereta } atau { title, start, end, dari: id perjalanan lama }
+function jalanBuat(p) {
+  return write_(function () {
+    p = p || {};
+    var items;
+    if (p.dari) {
+      var lama = modFindObj_('jalan', p.dari);
+      if (!lama) throw new Error('Perjalanan asal tidak dijumpai.');
+      items = jalanItems_(lama.items).map(function (x) { return { i: x.i, g: x.g, t: x.t }; });
+    } else items = jalanSenarai_(p.jenis, !!p.anak, !!p.kereta);
+    var id = modInsert_('jalan', { title: p.title, start: p.start, end: p.end, items: JSON.stringify(items) });
+    return { success: true, trip: jalanKemas_(modFindObj_('jalan', id)) };
+  });
+}
+function jalanEdit(id, p) {
+  p = p || {};
+  return jalanUbah_(id, function (o) {
+    o.title = str_(p.title, 80);
+    if (!o.title) throw new Error('Nama perjalanan diperlukan.');
+    o.start = normDate_(p.start, tz_()); parseDateKey_(o.start);
+    o.end = p.end ? normDate_(p.end, tz_()) : o.start; parseDateKey_(o.end);
+  });
+}
+// list: [{ i: id perkara, d: siap }]
+function jalanTanda(id, list) {
+  return jalanUbah_(id, function (o, it) {
+    var m = {};
+    (list || []).slice(0, JALAN_MAX_).forEach(function (x) { if (x && x.i) m[String(x.i)] = !!x.d; });
+    it.forEach(function (x) { if (m.hasOwnProperty(x.i)) { if (m[x.i]) x.d = 1; else delete x.d; } });
+  });
+}
+function jalanTambah(id, kump, teks) {
+  return jalanUbah_(id, function (o, it) {
+    var g = JALAN_KUMP_.indexOf(kump) > -1 ? kump : 'Lain-lain', baru = jalanIdBaru_(it), ada = {}, n = 0;
+    it.forEach(function (x) { ada[x.g + '|' + x.t.toLowerCase()] = 1; });
+    String(teks || '').split(/[,\n]+/).map(function (t) { return str_(t, 80); }).filter(Boolean).forEach(function (t) {
+      if (ada[g + '|' + t.toLowerCase()]) return;
+      if (it.length >= JALAN_MAX_) throw new Error('Senarai sudah penuh (maksimum ' + JALAN_MAX_ + ' perkara).');
+      ada[g + '|' + t.toLowerCase()] = 1; it.push({ i: baru(), g: g, t: t }); n++;
+    });
+    if (!n) throw new Error('Perkara itu kosong atau sudah ada dalam senarai.');
+  });
+}
+// p: { t, g } untuk mengubah, { padam: true } untuk membuang
+function jalanItem(id, itemId, p) {
+  p = p || {};
+  return jalanUbah_(id, function (o, it) {
+    if (p.padam) return it.filter(function (x) { return x.i !== itemId; });
+    var x = it.filter(function (y) { return y.i === itemId; })[0], t = str_(p.t, 80);
+    if (!x) throw new Error('Perkara tidak dijumpai.');
+    if (!t) throw new Error('Nama perkara diperlukan.');
+    x.t = t;
+    if (JALAN_KUMP_.indexOf(p.g) > -1) x.g = p.g;
+  });
+}
+
 // ---------- BIL & LANGGANAN (sebahagian daripada Bajet) ----------
 // Pindahan sekali: bil yang sebenarnya ansuran/pinjaman dipindah ke Hutang & Ansuran (elak komitmen berganda)
 var BIL_ANSURAN_RE_ = /ansuran|pinjaman|loan|ptptn|spaylater|atome|hire.?purchase|\baeon\b|kad kredit|credit card|mortgage|\bhp\b/i;
