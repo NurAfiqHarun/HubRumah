@@ -187,6 +187,8 @@ App berhubung dengan perkhidmatan luar ini apabila ciri berkaitan digunakan: JAK
 - Sandaran harian berjalan sekitar 3 pagi setelah dihidupkan. App menyimpan 14 salinan harian terbaharu dan 8 salinan mingguan.
 - Resit, gambar dan dokumen turut disalin ke folder `Hub Rumah Tangga - Sandaran`.
 - Data juga boleh dihantar seminggu sekali ke e-mel sebagai fail Excel, atau dimuat turun pada bila-bila masa.
+- **Hari Ini** memberi amaran jika tiada sandaran dibuat selama 3 hari.
+- Rekod yang dipadam disimpan dalam **Tong Sampah** (Lagi > Sistem & sandaran) selama 30 hari. Butang **Batal** juga muncul sebaik sahaja rekod dipadam.
 - Untuk memulihkan, buka Lagi > Sistem & sandaran dan pilih salinan. Data semasa disandarkan dahulu sebelum pemulihan.
 
 ## Kemas kini versi
@@ -223,6 +225,7 @@ Gantikan ketiga-tiga fail bersama-sama. App memberi amaran jika versinya tidak s
 
 - App ini direka untuk dua pengguna: Suami dan Isteri.
 - Google Apps Script mempunyai kuota harian dan had masa bagi setiap larian. Senarai resit yang panjang mungkin perlu dikumpulkan dalam beberapa pusingan.
-- App memerlukan internet. Hanya tanda troli dan senarai perjalanan yang disimpan sementara apabila isyarat lemah.
+- App memerlukan internet untuk dibuka. Selepas dibuka, belanja baharu, tanda troli dan senarai perjalanan disimpan dalam telefon apabila talian terputus dan dihantar kemudian. Belanja yang belum dihantar tidak dikira dalam baki.
+- Jika dua telefon mengubah rekod yang sama, perubahan pada medan berlainan digabungkan dan app bertanya jika medan yang sama diubah. Diari Rumah tidak termasuk: simpanan terakhir yang kekal.
 - Had cukai ialah untuk Tahun Taksiran 2026, manakala nombor ruang merujuk Borang BE 2025. Rujuk [LHDN](https://www.hasil.gov.my) sebelum memfailkan cukai.
 - Maklumat vaksin, tempoh simpanan makanan dan kiraan pembelian rumah ialah panduan sahaja. Rujuk klinik, bank atau peguam untuk keputusan sebenar.

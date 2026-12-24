@@ -23,7 +23,7 @@
 
 // Versi fail ini. Mesti sama dengan VERSI_MODUL_ (Modul.gs) dan VERSI_UI (Index.html).
 // "Semak sistem" dalam app akan memberi amaran jika ada fail yang tertinggal versi lama.
-var VERSI_CODE_ = '2026-12-24b';
+var VERSI_CODE_ = '2026-12-24c';
 
 function prop_(k) {
   var v = (PropertiesService.getScriptProperties().getProperty(k) || '').trim();
@@ -91,6 +91,7 @@ function api_(fn) {
   try {
     return fn();
   } catch (e) {
+    if (e && e.konflik) return { success: false, konflik: e.konflik, message: e.message };
     return { success: false, message: tapisRahsia_(e && e.message ? e.message : e) };
   }
 }
@@ -440,7 +441,7 @@ function updateWishlist(id, p) {
   });
 }
 
-function deleteWishlist(id) { return write_(function () { return deleteById_(SHEETS_.wishlist, id); }); }
+function deleteWishlist(id) { return write_(function () { return buangRekod_(modCfg_('wishlist'), id); }); }
 
 // Shopping lama kini digantikan oleh Senarai Beli DapurKu (Modul.gs). Sheet lama kekal sebagai arkib.
 
@@ -1398,6 +1399,7 @@ function logout(token) {
 var RPC_ALLOW_ = {};
 [
   'cukaiData cukaiTanda cukaiKumpul laporanTahun dapurLuput dapurTroli',
+  'sampahSenarai sampahPulih',
   'jalanBuat jalanData jalanEdit jalanItem jalanTambah jalanTanda',
   'addSharedEvent addWishlist akaunSemak backupList backupNow backupRestore bilData billPaid budgetAnalytics budgetSummary',
   'changePin dapurBeli dapurData dapurDelete dapurHad dapurHantar dapurRekod dapurSave dapurSelesai dapurSet deleteSharedEvent',
@@ -1453,6 +1455,7 @@ function rpcCall(token, name, args, rid) {
   AUTH_OK_ = true;
   CURRENT_WHO_ = s.w;
   CURRENT_SES_ = sessionKey_(token);
+  SAMPAH_KUMP_ = '';
   var jalan = function () { return fn.apply(null, Array.isArray(args) ? args : []); };
   try { return RPC_SEKALI_[name] === true && /^[a-z0-9]{10,40}$/.test(String(rid || '')) ? sekali_(String(rid), jalan) : jalan(); }
   finally { AUTH_OK_ = false; CURRENT_WHO_ = ''; CURRENT_SES_ = ''; }

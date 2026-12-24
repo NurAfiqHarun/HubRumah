@@ -1414,6 +1414,7 @@
           <button class="btn btn-edit" id="btnBackupNow" onclick="sandarSekarang()">Sandar sekarang</button>
           <a class="btn btn-edit" id="bkFolder" href="#" target="_blank" rel="noopener noreferrer" style="display:none;">Buka folder sandaran</a>
           <button class="btn btn-edit" onclick="semakSistem()">Semak sistem</button>
+          <button class="btn btn-edit" onclick="sampahBuka()">🗑️ Tong Sampah</button>
         </div>
         <div class="form-group" style="margin-top:14px;">
           <label for="bkEmel">Salinan di luar akaun Google ini</label>
@@ -1904,6 +1905,14 @@
     // Panggilan pelayan seragam: ada pengendali kejayaan DAN kegagalan.
     // quiet=true -> ralat dipaparkan sebagai amaran (untuk pemuatan latar), bukan alert.
     // onFail (pilihan): dipanggil HANYA jika gagal (cth. untuk memulihkan kotak tanda).
+    // Pemuatan latar (segar semula sendiri): semua ralat disenyapkan, termasuk panggilan susulan di dalam onOk
+    var rpcSenyap = false;
+    function dalamSenyap(on, fn) { var asal = rpcSenyap; rpcSenyap = on; try { return fn(); } finally { rpcSenyap = asal; } }
+    // Rekod yang sama diubah di dua telefon: tanya sebelum menimpa
+    function tanyaKonflik(k) {
+      return confirm('Rekod ini baru diubah di telefon lain:\n\n' + k.map(function(x) { return '• ' + x.l + ': kini "' + x.kini + '", anda "' + x.saya + '"'; }).join('\n') +
+        '\n\nOK: guna nilai anda untuk perkara di atas.\nBatal: jangan simpan dahulu.');
+    }
     function rpc(name, args, onOk, onDone, quiet, onFail) {
       if (!HAS_GAS) {
         if (onDone) onDone();
@@ -1911,6 +1920,8 @@
         if (!quiet) alert("Mod pratonton: tiada sambungan ke Apps Script.");
         return;
       }
+      var senyap = rpcSenyap;
+      if (senyap) quiet = 'senyap';
       var li = null;
       try { li = LOG_MAP[name] ? [LOG_MAP[name][0], LOG_MAP[name][1], describeArgs(args || [])] : null; } catch (eLi) { li = null; }
 
@@ -1922,9 +1933,9 @@
         finished = true;
         if (onDone) { try { onDone(); } catch (eD) { console.error(eD); } }
       };
-      var fail = function(msg) {
+      var fail = function(msg, talian) {   // talian = true: permintaan mungkin tidak sampai ke pelayan
         finish();
-        if (onFail) { try { onFail(msg); } catch (eF) { console.error(eF); } }
+        if (onFail) { try { onFail(msg, talian); } catch (eF) { console.error(eF); } }
         if (quiet === 'senyap') console.warn(name, msg); else if (quiet) showWarn(msg); else alert(msg);
       };
 
@@ -1932,16 +1943,27 @@
       var runner = google.script.run
         .withSuccessHandler(function(res) {
           if (res && !res.sibuk) ridBuang(rk);   // jawapan muktamad diterima
-          finish();
+          if (!(res && res.konflik)) finish();
           if (res && res.auth) { if (onFail) { try { onFail(); } catch (eA) {} } tunjukPin(); return; }   // sesi tamat -> skrin PIN
           if (!res) { fail("Tiada respons daripada pelayan."); return; }
+          if (res.success === false && res.konflik) {
+            var ia = (args || []).findIndex(function(a) { return a && a._asal; });
+            if (ia > -1 && tanyaKonflik(res.konflik)) {
+              var a2 = args.slice(); a2[ia] = Object.assign({}, args[ia], { _paksa: true });
+              if (slowTimer) clearTimeout(slowTimer);   // panggilan baharu mempunyai pemasa sendiri
+              rpc(name, a2, onOk, onDone, quiet, onFail);
+            } else { finish(); if (onFail) onFail(res.message); }
+            return;
+          }
+          if (res.sibuk) { fail("Ralat: " + res.message, true); return; }
           if (res.success === false) { fail("Ralat: " + (res.message || "Ralat tidak diketahui")); return; }
           // Kemas kini paparan DAHULU; log aktiviti tidak boleh menghalang paparan dikemas kini
-          if (onOk) { try { onOk(res); } catch (eOk) { console.error(eOk); alert("Ralat paparan: " + eOk.message); } }
+          if (onOk) { try { dalamSenyap(senyap, function() { onOk(res); }); } catch (eOk) { console.error(eOk); alert("Ralat paparan: " + eOk.message); } }
           if (li) logAct(li[0], li[1], li[2]);
+          if (res.sampah && !quiet) toastUndo('🗑️ Dipadam', [['Batal', function() { sampahPulih(res.sampah); }]]);
         })
         .withFailureHandler(function(err) {
-          fail("Ralat sambungan: " + (err && err.message ? err.message : err));
+          fail("Ralat sambungan: " + (err && err.message ? err.message : err), true);
         });
 
       if (typeof runner.rpcCall !== 'function') {
@@ -2260,6 +2282,45 @@
     }
 
     // Butang Refresh dibuka semula selepas SEMUA permintaan siap (bukan pemasa tetap)
+    // ---------- SEGAR SEMULA SENDIRI ----------
+    // App dibuka semula selepas 2 minit atau lebih di latar: ambil perubahan terkini tanpa mengganggu borang atau teks yang sedang ditaip.
+    var segarAkhir = 0, SEGAR_MS = 120000;
+    var SEGAR_MODUL = ['belanja', 'bil', 'akaun', 'tabung', 'hutang', 'berulang', 'tarikh', 'anak', 'sekolah', 'kesihatan', 'kenderaan', 'dokumen', 'wishlist', 'jalan'];
+    function segarSibuk() {
+      if (document.getElementById('formModal').style.display === 'flex' || document.getElementById('pinGate').classList.contains('show')) return true;
+      return Array.prototype.some.call(document.querySelectorAll('.tab-content.active input, .tab-content.active textarea, .modal input'), function(e) {
+        return e.offsetParent && (e === document.activeElement || (/^(text|search|textarea|number)$/.test(e.type) && e.value)); });
+    }
+    function segarSendiri() {
+      if (document.visibilityState !== 'visible' || !SESI.token || !segarAkhir || Date.now() - segarAkhir < SEGAR_MS || !navigator.onLine || segarSibuk()) return;
+      segarAkhir = Date.now();
+      dalamSenyap(true, function() {
+        muatHariIni(); muatDapur(); muatJadual();
+        if (document.getElementById('tab-modul').classList.contains('active') && SEGAR_MODUL.indexOf(currentMod) > -1) muatModul();
+      });
+    }
+    document.addEventListener('visibilitychange', segarSendiri);
+
+    // ---------- TONG SAMPAH ----------
+    function sampahPulih(k) {
+      rpc('sampahPulih', [k], function(r) {
+        closeForm(); toast('↩️ Dikembalikan: ' + r.tajuk); if (r.nota) showWarn(r.nota);
+        logAct('Tong Sampah', 'pulihkan', r.tajuk);
+        KEW = null; SK = null; RM = null; LA = null; RESEPI_LOADED = false;
+        muatSemuaData(); if (r.nota) showWarn(r.nota);
+        if (document.getElementById('tab-modul').classList.contains('active') && currentMod) muatModul();
+        if (document.getElementById('tab-dapur').classList.contains('active')) { muatLauk(); muatResepi(); }
+      });
+    }
+    function sampahBuka() {
+      rpc('sampahSenarai', [], function(r) {
+        document.querySelectorAll('.toast-undo').forEach(function(t) { t.remove(); });   // jangan menutup butang Pulihkan
+        showInfo('🗑️ Tong Sampah', '<div class="upload-hint" style="margin:0 0 12px; font-size:0.84rem;">Rekod yang dipadam disimpan selama 30 hari.</div>' + (r.list.length ? r.list.map(function(x) {
+          return '<div class="g-row"><div class="g-t"><b>' + esc(x.tajuk) + '</b><span>' + esc(x.modul) + (x.n > 1 ? ' dan ' + (x.n - 1) + ' rekod berkaitan' : '') + ' · ' + esc(pendek(x.at.substring(0, 10)) + (x.oleh ? ' oleh ' + x.oleh : '')) + ' · tinggal ' + x.baki + ' hari</span></div>' +
+            '<button type="button" class="btn btn-use kd-sm" data-k="' + esc(x.id) + '" onclick="this.disabled=true; sampahPulih(this.dataset.k)">Pulihkan</button></div>'; }).join('') : emptyMsg('Tong Sampah kosong.')));
+      });
+    }
+
     function muatSemuaData() {
       var btn = document.getElementById("btnRefreshAll");
       btn.disabled = true; btn.title = "Memuatkan…";
@@ -3074,7 +3135,7 @@
       if (sekali) fields.push({ k: 'kind', l: 'Jenis', t: 'select', opts: ['Sekali', 'Tetap'] });
       openForm({ title: i ? (sekali ? '✏️ Item sekali beli' : '✏️ ' + i.name) : '＋ Barang dapur', fields: fields, values: v, submitLabel: 'Simpan',
         onSubmit: function(vals, fin) {
-          var rec = Object.assign({}, vals, { id: i ? i.id : '' });
+          var rec = Object.assign({}, vals, { id: i ? i.id : '' }); if (i) rec._asal = v;
           if (sekali && rec.kind !== 'Tetap') { rec.kind = 'Sekali'; rec.status = 'Habis'; }
           if (rec.kind === 'Tetap' && sekali) rec.status = 'Habis';
           rpc('dapurSave', [rec], function() { closeForm(); toast('Disimpan'); muatDapur(); }, fin);
@@ -3117,7 +3178,7 @@
     function dkPadam(id) {
       var i = dkFind(id);
       if (!i || !confirm('Padam "' + i.name + '"?')) return;
-      rpc('dapurDelete', [id], function() { closeForm(); DK.items = DK.items.filter(function(x) { return x.id !== id; }); renderDapur(); toast('Dipadam'); });
+      rpc('dapurDelete', [id], function() { closeForm(); DK.items = DK.items.filter(function(x) { return x.id !== id; }); renderDapur(); });
     }
 
     // ---- TAB 2: Senarai Beli ----
@@ -3389,7 +3450,7 @@
     function dkMenuPadam(id) {
       var m = DK.menu.find(function(x) { return x.id === id; });
       if (!m || !confirm('Padam menu "' + m.dish + '" (' + m.day + ')?')) return;
-      rpc('modDelete', ['menu', id], function() { DK.menu = DK.menu.filter(function(x) { return x.id !== id; }); renderDapur(); toast('Dipadam'); });
+      rpc('modDelete', ['menu', id], function() { DK.menu = DK.menu.filter(function(x) { return x.id !== id; }); renderDapur(); });
     }
 
     // ---- TAB 4: Rekod & Bajet ----
@@ -3817,7 +3878,9 @@
     }
 
     function logKeluar() {
-      if (!confirm('Log keluar dari peranti ini? PIN akan diminta semula.')) return;
+      bqMuat();
+      if (!confirm('Log keluar dari peranti ini? PIN akan diminta semula.' + (BQ.length ? '\n\nAMARAN: ' + BQ.length + ' transaksi belum dihantar dan akan hilang.' : ''))) return;
+      BQ = []; bqSimpan(); bqKunciMuat = '';
       trQ = {}; trQSimpan(); jlQ = {}; jlQSimpan(); jlQDimuat = false;
       var t = SESI.token;
       try { Object.keys(localStorage).forEach(function(k) { if (k.indexOf('hub_hi_') === 0) localStorage.removeItem(k); }); } catch (e) {}
@@ -4189,6 +4252,7 @@
         fields: flds, values: vals,
         onSubmit: function(v, finish) {
           var payload = Object.assign({}, rec || {}, v);
+          if (rec && rec.id) payload._asal = rec;
           delete payload._recipe;
           if (key === 'kenderaan') {
             var car = (modData.kereta || []).find(function(c) { return c.id === v._car; });
@@ -4864,7 +4928,7 @@
 
     // ---------- SISTEM & SANDARAN ----------
     // Mesti sama dengan VERSI_CODE_ (Code.gs) dan VERSI_MODUL_ (Modul.gs)
-    var VERSI_UI = '2026-12-24b';
+    var VERSI_UI = '2026-12-24c';
     var bkData = null;
 
     function muatSandaran() {
@@ -5609,6 +5673,7 @@
       if (x.manual) return ckManual(x.rec);
       var rec = Object.assign({}, x.rec);
       if (!rec.tax) { rec.tax = x.k; rec.taxWho = x.who; }   // cadangan: isi awal, pengguna boleh tukar
+      rec._asal = x.rec;
       bukaRekod(rec);
     }
     function ckManual(rec) {
@@ -5620,6 +5685,7 @@
         values: rec ? { who: rec.who, amount: rec.amount, note: rec.note, link: rec.link } : { who: ckWho, amount: '', note: '', link: '' },
         onSubmit: function(v, fin) {
           var p = Object.assign({}, rec || {}, v, { year: rec ? rec.year : CUKAI.year, code: document.getElementById('ckJenis').value });
+          if (rec) p._asal = rec;
           rpc('modSave', ['cukai', p], function() { closeForm(); toast('✅ Disimpan'); logAct('Cukai', rec ? 'kemas kini' : 'tambah', ckKat(p.code).n + ' ' + rmS(p.amount)); ckSegar(); }, fin);
         }
       });
@@ -5804,18 +5870,89 @@
         return;
       }
       var rec = c.rec ? Object.assign({}, c.rec) : {};
+      if (c.rec) rec._asal = c.rec._asal || c.rec;
       if (c.receipt && c.type === 'Perbelanjaan') rec.receipt = c.receipt;
       Object.assign(rec, { type: c.type, amount: amt, category: c.type === 'Pindahan' ? 'Pindahan' : c.category, pocket: 'Bersama',
         account: c.account, toAccount: c.type === 'Pindahan' ? c.toAccount : '', date: c.date || getTodayKey(), note: c.note,
         vehicleId: c.type === 'Perbelanjaan' && c.category === 'Kenderaan' ? (c.vehicleId || '') : '' });
       if (c.tax !== undefined) Object.assign(rec, { tax: c.type === 'Perbelanjaan' ? c.tax : '', taxAmt: c.taxAmt, taxWho: c.taxWho });
       if (c.id) rec.id = c.id;
+      if (!c.id) { bqRekod(rec, fin); return; }
       rpc('txnSave', [rec], function() {
         closeForm();
-        logAct('Kewangan', c.id ? 'kemas kini' : (c.type === 'Pendapatan' ? 'pendapatan' : (c.type === 'Pindahan' ? 'pindahan' : 'belanja')), (c.note || rec.category) + ' ' + rmS(amt));
+        logAct('Kewangan', 'kemas kini', (c.note || rec.category) + ' ' + rmS(amt));
         muatModulAtauKew();
       }, fin);
     }
+
+    // ---------- BELANJA KETIKA TIADA TALIAN ----------
+    // Setiap rekod baharu disimpan dalam telefon sebelum dihantar, dan dibuang hanya selepas pelayan mengesahkan.
+    // rec.tel ialah kod unik: jika penghantaran pertama sebenarnya sampai, pelayan tidak merekodnya sekali lagi.
+    var BQ = [], bqSibuk = false, bqGagal = 0, bqT = null, bqKunciMuat = '';
+    function bqKunci() { return 'hub_belanja_' + (SESI.who || ACTOR || 'x'); }
+    function bqSimpan() { try { if (BQ.length) localStorage.setItem(bqKunci(), JSON.stringify(BQ)); else localStorage.removeItem(bqKunci()); return true; } catch (e) { return false; } }
+    function bqMuat() {
+      if (bqKunciMuat === bqKunci()) return;
+      bqKunciMuat = bqKunci();
+      try { BQ = JSON.parse(localStorage.getItem(bqKunci()) || '[]') || []; } catch (e) { BQ = []; }
+    }
+    function bqLog(rec) { logAct('Kewangan', rec.type === 'Pendapatan' ? 'pendapatan' : rec.type === 'Pindahan' ? 'pindahan' : 'belanja', (rec.note || rec.category) + ' ' + rmS(rec.amount)); }
+    function bqBuang(tel) { BQ = BQ.filter(function(x) { return x.tel !== tel; }); bqSimpan(); }
+    function bqRekod(rec, fin) {
+      bqMuat();
+      var kod = Date.now().toString(36); while (kod.length < 20) kod += Math.floor(Math.random() * 36).toString(36);
+      rec.tel = kod; BQ.push(rec);
+      if (!bqSimpan()) { BQ.pop(); rec.tel = ''; rpc('txnSave', [rec], function() { closeForm(); bqLog(rec); muatModulAtauKew(); }, fin); return; }   // storan telefon tidak boleh digunakan
+      var c = rkCtx, tutup = false;
+      var simpanDulu = function() {   // tiada jawapan: tutup borang, hantar kemudian
+        if (tutup) return; tutup = true; fin();
+        if (rkCtx === c && formCtx && formCtx.onSubmit === simpanRekod) closeForm();
+        toast('📶 Disimpan dalam telefon. Akan dihantar apabila talian pulih.');
+        bqGagal++; bqJadual(); renderHariIni();
+      };
+      if (!navigator.onLine) { simpanDulu(); return; }
+      bqSibuk = true;
+      var had = setTimeout(function() { bqSibuk = false; simpanDulu(); }, 20000);
+      rpc('txnSave', [rec], function() {
+        clearTimeout(had); bqSibuk = false; bqGagal = 0; bqBuang(kod); bqLog(rec);
+        if (!tutup) { tutup = true; fin(); closeForm(); }
+        muatModulAtauKew(); if (BQ.length) bqHantar();
+      }, null, 'senyap', function(msg, talian) {
+        clearTimeout(had); bqSibuk = false;
+        if (talian || msg === undefined) { simpanDulu(); return; }   // msg kosong: sesi tamat, dihantar selepas log masuk
+        if (tutup) { var x = BQ.find(function(y) { return y.tel === kod; }); if (x) { x.ralat = msg; bqSimpan(); renderHariIni(); } return; }
+        tutup = true; bqBuang(kod); fin(); alert(msg);
+      });
+    }
+    function bqHantar(paksa) {
+      bqMuat();
+      if (bqSibuk || !SESI.token) return;
+      if (paksa) BQ.forEach(function(x) { delete x.ralat; });
+      var rec = BQ.find(function(x) { return !x.ralat; });
+      if (!rec) return;
+      if (!navigator.onLine) { bqGagal++; bqJadual(); return; }
+      bqSibuk = true;
+      var tamat = false, had = setTimeout(function() { selesai(false, '', true); }, 25000);
+      function selesai(ok, msg, talian) {
+        if (tamat) return; tamat = true; clearTimeout(had); bqSibuk = false;
+        if (ok) { bqGagal = 0; bqBuang(rec.tel); bqLog(rec); toast('✅ Belanja dihantar: ' + (rec.note || rec.category) + ' ' + rmS(rec.amount)); }
+        else if (talian || msg === undefined) { bqGagal++; bqJadual(); return; }
+        else { rec.ralat = msg; bqSimpan(); }
+        renderHariIni();
+        if (BQ.some(function(x) { return !x.ralat; })) bqHantar(); else if (ok) muatModulAtauKew();
+      }
+      rpc('txnSave', [rec], function() { selesai(true); }, null, 'senyap', function(m, t) { selesai(false, m, t); });
+    }
+    function bqJadual() { clearTimeout(bqT); bqT = setTimeout(function() { bqHantar(); }, Math.min(120000, 10000 * Math.max(1, bqGagal))); }
+    window.addEventListener('online', function() { bqHantar(); });
+    function bqBuka() {
+      if (!BQ.length) { closeForm(); return; }
+      showInfo('📶 Belum dihantar', '<div class="upload-hint" style="margin:0 0 12px; font-size:0.84rem;">Rekod ini selamat dalam telefon ini tetapi belum dikira dalam baki. Ia dihantar secara automatik apabila talian pulih.</div>' +
+        BQ.map(function(x) { return '<div class="g-row"><div class="g-t"><b>' + esc(x.note || x.category) + ' · ' + rmS(x.amount) + '</b><span>' + esc(pendek(x.date) + ' · ' + x.type) + (x.ralat ? ' · ' + esc(x.ralat) : '') + '</span></div>' +
+          '<button type="button" class="btn btn-del kd-sm" data-t="' + esc(x.tel) + '" onclick="bqPadam(this.dataset.t)">Buang</button></div>'; }).join('') +
+        '<button type="button" class="btn btn-add" style="margin-top:12px;" onclick="closeForm(); toast(\'Menghantar…\'); bqHantar(true)">Hantar sekarang</button>');
+    }
+    function bqPadam(tel) { if (!confirm('Buang rekod ini? Ia tidak akan dihantar.')) return; bqBuang(tel); renderHariIni(); bqBuka(); }
 
     function padamRekod() {
       var auto = rkCtx && rkCtx.rec && /^(GAJI|ULANG):/.test(rkCtx.rec.ref || '');
@@ -5984,7 +6121,7 @@
       t.innerHTML = '<span>' + esc(msg) + '</span>' + acts.map(function(a, i) { return '<button data-i="' + i + '">' + esc(a[0]) + '</button>'; }).join('');
       t.querySelectorAll('button').forEach(function(b) { b.onclick = function() { t.remove(); acts[+b.dataset.i][1](); }; });
       document.body.appendChild(t);
-      setTimeout(function() { t.remove(); }, 6000);
+      setTimeout(function() { t.remove(); }, 8000);
     }
 
     function addDaysKey(k, n) { var p = k.split('-'), d = new Date(+p[0], +p[1] - 1, +p[2] + n); return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0'); }
@@ -6922,7 +7059,7 @@
     function skBukaSemula(id) { rpc('modDone', ['sekolah', id, false, ''], function() { muatModul(); muatTarikh(); }); }
     function skPadam(key, id, nama) {
       if (!confirm('Padam "' + nama + '"?')) return;
-      rpc('modDelete', [key, id], function() { toast('Dipadam'); muatModul(); muatTarikh(); });
+      rpc('modDelete', [key, id], function() { muatModul(); muatTarikh(); });
     }
     function skTempatHtml(t) {
       var ph = skTelefon(t.phone), sub = [t.type];
@@ -7422,7 +7559,7 @@
     }
     function rdPadamIni() {
       var e = rdEditObj(); if (!e.id || !confirm('Padam "' + e.name + '" berserta semua gambarnya dari Drive?')) return;
-      rpc('rdPadam', [e.id], function() { logAct('Diari Rumah', 'padam', e.name); RD_EDIT = null; toast('Dipadam'); rdMuat(function() { renderModul(); }); });
+      rpc('rdPadam', [e.id], function() { logAct('Diari Rumah', 'padam', e.name); RD_EDIT = null; rdMuat(function() { renderModul(); }); });
     }
 
     // ---------- 3. KIRA ----------
@@ -8131,12 +8268,12 @@ var WHO_P = {"WFA_B":[[0,2.5,2.9,3.3,3.9,4.3],[1,3.4,3.9,4.5,5.1,5.7],[2,4.4,4.9
         values: rec ? Object.assign({}, rec, { cal: rec.eventId || !rec.id ? 'Ya' : 'Tidak' }) : { who: (KS.orang.length > 2 ? KS.orang[2] : ACTOR), date: getTodayKey(), remind: 3, cal: 'Ya' },
         intro: 'Temujanji yang ada masa dicipta dalam Google Calendar pemiliknya, dengan peringatan Telegram 1 jam sebelum.',
         onSubmit: function(v, fin) {
-          var o = Object.assign({}, rec || {}, v); delete o.cal; delete o.dueDate;
+          var o = Object.assign({}, rec || {}, v); delete o.cal; delete o.dueDate; if (rec && rec.id) o._asal = rec;
           rpc('temujanjiSimpan', [o, v.cal === 'Ya'], function(r) { closeForm(); toast(r.calendar ? '✅ Disimpan · 📅 dalam kalendar' : '✅ Disimpan'); if (r.note) showWarn(r.note); logAct('Kesihatan', rec ? 'kemas kini' : 'temujanji', v.title); ksSegar(); muatJadual(); }, fin);
         }
       });
       if (rec) { var del = document.createElement('button'); del.type = 'button'; del.className = 'btn btn-del'; del.style.marginTop = '6px'; del.innerText = '🗑️ Padam temujanji';
-        del.onclick = function() { if (!confirm('Padam temujanji ini? Acara kalendar berkaitan juga dipadam.')) return; rpc('temujanjiPadam', [rec.id], function() { closeForm(); toast('Dipadam'); ksSegar(); muatJadual(); }); };
+        del.onclick = function() { if (!confirm('Padam temujanji ini? Acara kalendar berkaitan juga dipadam.')) return; rpc('temujanjiPadam', [rec.id], function() { closeForm(); ksSegar(); muatJadual(); }); };
         document.getElementById('formBody').appendChild(del); }
     }
     function ksTjRawat(id) { var x = ksCari('temujanji', id); if (!x) return; ksRwForm(null, { apptId: x.id, who: x.who, date: x.date, clinic: x.place, reason: x.title.replace(/^💉\s*/, '') }); }
@@ -8211,7 +8348,7 @@ var WHO_P = {"WFA_B":[[0,2.5,2.9,3.3,3.9,4.3],[1,3.4,3.9,4.5,5.1,5.7],[2,4.4,4.9
                  { k: 'clinic', l: 'Klinik', half: true }, { k: 'note', l: 'Catatan', half: true }],
         values: d ? { child: name, name: d.n, status: d.st === 'diberi' ? 'Diberi' : 'Dijadualkan', due: d.due, given: d.given, clinic: d.clinic, note: d.note } : { child: modState.ksChild || anak[0], status: 'Dijadualkan', due: getTodayKey() },
         onSubmit: function(v, fin) {
-          var o = Object.assign({}, rec || {}, v, { code: '' });
+          var o = Object.assign({}, rec || {}, v, { code: '' }); if (rec) o._asal = formCtx.values;
           rpc('modSave', ['vaksin', o], function() { closeForm(); toast('✅ Disimpan'); ksSegar(); }, fin);
         }
       });
@@ -8267,7 +8404,7 @@ var WHO_P = {"WFA_B":[[0,2.5,2.9,3.3,3.9,4.3],[1,3.4,3.9,4.5,5.1,5.7],[2,4.4,4.9
         values: v0,
         intro: 'Kos <b>Sendiri</b> dan <b>Insurans</b> direkod dalam Bajet (Kesihatan). <b>Panel majikan</b> tidak masuk Bajet, tetapi dikira dalam had panel tahunan.',
         onSubmit: function(v, fin) {
-          var o = Object.assign({}, rec || {}, v); if (def.apptId && !o.apptId) o.apptId = def.apptId; delete o.fileList;
+          var o = Object.assign({}, rec || {}, v); if (def.apptId && !o.apptId) o.apptId = def.apptId; delete o.fileList; if (rec && rec.id) o._asal = rec;
           rpc('rawatanSimpan', [o], function(r) {
             closeForm(); logAct('Kesihatan', rec ? 'kemas kini' : 'rawatan', o.reason + ' (' + o.who + ')'); KEW = null;
             if (!rec) toastUndo('✅ Rawatan direkod', [['📎 Lampir resit / MC', function() { ksRwFail(r.id); }]]); else toast('✅ Disimpan');
@@ -8305,7 +8442,7 @@ var WHO_P = {"WFA_B":[[0,2.5,2.9,3.3,3.9,4.3],[1,3.4,3.9,4.5,5.1,5.7],[2,4.4,4.9
       inp.click();
     }
     function ksRwFailPadam(id, i) { if (!confirm('Padam fail ini?')) return; rpc('rawatanFailPadam', [id, i], function() { closeForm(); toast('Fail dipadam'); ksSegar(); }); }
-    function ksRwPadam(id) { if (!confirm('Padam rekod rawatan ini? Rekod belanja dan tuntutan berkaitan dalam Bajet juga dipadam.')) return; rpc('rawatanPadam', [id], function() { closeForm(); toast('Dipadam'); KEW = null; ksSegar(); }); }
+    function ksRwPadam(id) { if (!confirm('Padam rekod rawatan ini? Rekod belanja dan tuntutan berkaitan dalam Bajet juga dipadam.')) return; rpc('rawatanPadam', [id], function() { closeForm(); KEW = null; ksSegar(); }); }
 
     // Profil & kad kecemasan
     function ksPf(w) { return (KS.profil || []).find(function(p) { return p.who === w; }) || null; }
@@ -8336,7 +8473,7 @@ var WHO_P = {"WFA_B":[[0,2.5,2.9,3.3,3.9,4.3],[1,3.4,3.9,4.5,5.1,5.7],[2,4.4,4.9
                { k: 'note', l: 'Catatan' }];
       openForm({ title: '👤 Profil kesihatan: ' + w, submitLabel: 'Simpan', fields: f, values: p || {},
         intro: w !== 'Suami' && w !== 'Isteri' ? 'Untuk anak yang dilindungi panel majikan ibu atau bapa, isi had panel pada profil Suami atau Isteri.' : '',
-        onSubmit: function(v, fin) { rpc('modSave', ['profilSihat', Object.assign({}, p || {}, v, { who: w })], function() { closeForm(); toast('✅ Profil disimpan'); ksSegar(); }, fin); } });
+        onSubmit: function(v, fin) { rpc('modSave', ['profilSihat', Object.assign({}, p || {}, v, { who: w }, p && p.id ? { _asal: p } : {})], function() { closeForm(); toast('✅ Profil disimpan'); ksSegar(); }, fin); } });
     }
     function ksKecemasan() {
       if (!KS) { ksMuat(ksKecemasan); return; }
@@ -8542,6 +8679,7 @@ var WHO_P = {"WFA_B":[[0,2.5,2.9,3.3,3.9,4.3],[1,3.4,3.9,4.5,5.1,5.7],[2,4.4,4.9
           var o = Object.assign({}, rec || {}, v); delete o.dueDate; delete o.daysLeft;
           var auto = laGunaSebelum(o);
           o.autoUse = !o.useBy || o.useBy === auto ? 'Ya' : 'Tidak';
+          if (rec && rec.id) o._asal = rec;
           rpc('modSave', ['laukAnak', o], function() { closeForm(); toast('🍼 Disimpan'); logAct('Dapur', rec ? 'kemas kini lauk anak' : 'masak lauk anak', o.name); if (selepas) selepas(); muatLauk(); muatTarikh(); }, fin);
         }
       });
@@ -8594,7 +8732,7 @@ var WHO_P = {"WFA_B":[[0,2.5,2.9,3.3,3.9,4.3],[1,3.4,3.9,4.5,5.1,5.7],[2,4.4,4.9
     }
     function resCari(id) { return RES && RES.rows.find(function(r) { return r.id === id; }); }
     function resEdit(id) { var r = resCari(id); if (r) withSchema(function() { openRecordForm('resepi', r); }); }
-    function resPadam(id) { var r = resCari(id); if (!r || !confirm('Padam resepi "' + r.title + '"?')) return; rpc('modDelete', ['resepi', id], function() { toast('Dipadam'); muatResepi(); }); }
+    function resPadam(id) { var r = resCari(id); if (!r || !confirm('Padam resepi "' + r.title + '"?')) return; rpc('modDelete', ['resepi', id], function() { muatResepi(); }); }
     function resFav(id) { rpc('resepiFav', [id], function(x) { var r = resCari(id); if (r) r.fav = x.fav; renderDapur(); }, null, true); }
     function resBeli(id) { rpc('recipeToShopping', [id, ACTOR], function(x) { toast((x.added || []).length ? (x.added.length + ' bahan masuk Senarai Beli') : 'Semua bahan sudah ada'); muatDapur(); muatResepi(); }); }
     function resFoto(id) {
@@ -8682,7 +8820,7 @@ var WHO_P = {"WFA_B":[[0,2.5,2.9,3.3,3.9,4.3],[1,3.4,3.9,4.5,5.1,5.7],[2,4.4,4.9
         kdKecil(file, 900, 0.8, function(data) { rpc('fotoSimpan', ['wishlist', id, data.split(',')[1]], function() { WL_FOTO[id] = data; wlMuat(function() { renderModul(); }); }); });
       });
     }
-    function wlPadam(id) { var r = wlCari(id); if (!r || !confirm('Padam "' + r.item + '"?')) return; rpc('modDelete', ['wishlist', id], function() { toast('Dipadam'); wlMuat(function() { renderModul(); }); }); }
+    function wlPadam(id) { var r = wlCari(id); if (!r || !confirm('Padam "' + r.item + '"?')) return; rpc('modDelete', ['wishlist', id], function() { wlMuat(function() { renderModul(); }); }); }
     function wlBatalUI(id) { if (!confirm('Tanda belum dibeli? Rekod belanja dalam Bajet tidak dipadam; padam sendiri jika perlu.')) return; rpc('wlBatal', [id], function() { wlMuat(function() { renderModul(); }); }); }
     function wlTabungUI(id) {
       var r = wlCari(id); if (!r) return;
@@ -8966,7 +9104,7 @@ var WHO_P = {"WFA_B":[[0,2.5,2.9,3.3,3.9,4.3],[1,3.4,3.9,4.5,5.1,5.7],[2,4.4,4.9
     function bilAktif(id) {
       var r = (modData.bil || []).find(function(x) { return x.id === id; });
       if (!r) return;
-      rpc('modSave', ['bil', Object.assign({}, r, { active: 'Aktif' })], function() { toast(r.title + ' diaktifkan semula'); muatModul(); muatTarikh(); });
+      rpc('modSave', ['bil', Object.assign({}, r, { active: 'Aktif', _asal: r })], function() { toast(r.title + ' diaktifkan semula'); muatModul(); muatTarikh(); });
     }
 
     // ---------- TARIKH: semua tarikh dari semua bahagian ----------
@@ -9068,6 +9206,7 @@ var WHO_P = {"WFA_B":[[0,2.5,2.9,3.3,3.9,4.3],[1,3.4,3.9,4.5,5.1,5.7],[2,4.4,4.9
     function hiCard(title, inner) { return sec(title, inner, '', true); }
 
     // ---------- HARI INI: muat dalam satu panggilan + cache peranti ----------
+    var HI_SANDAR = null;   // tarikh sandaran terakhir; '' = belum pernah; null = belum diketahui
     var HI_TUNDA = {}, MENU_HI = null, hiAll = false, hiPerluMuat = false;
     function hiTerap(r, cache) {
       if (!r) return;
@@ -9075,6 +9214,7 @@ var WHO_P = {"WFA_B":[[0,2.5,2.9,3.3,3.9,4.3],[1,3.4,3.9,4.5,5.1,5.7],[2,4.4,4.9
       if (r.kew) { KEW = r.kew; if (r.kew.cats) KATEGORI = r.kew.cats; if (!cache && r.kew.salaryAdded) showWarn('💼 ' + r.kew.salaryAdded + ' rekod automatik ditambah (gaji / berulang).'); }
       if (r.tugasan) { localTugasan = r.tugasan; modData.tugasan = localTugasan; }
       if (r.solat) solatData = r.solat;
+      if (typeof r.sandaran === 'string') HI_SANDAR = r.sandaran;
       MENU_HI = r.menu || null; HI_TUNDA = r.tunda || {};
       try { renderTugasan(); } catch (e) {}
       if (r.solat) { try { renderSolatChip(); renderSolatSettings(); } catch (e) {} }
@@ -9087,6 +9227,7 @@ var WHO_P = {"WFA_B":[[0,2.5,2.9,3.3,3.9,4.3],[1,3.4,3.9,4.5,5.1,5.7],[2,4.4,4.9
     }
     function muatHariIni(onDone) {
       rpc('hariIniData', [], function(r) {
+        segarAkhir = Date.now(); bqHantar();
         hiTerap(r, false);
         if (r.tarikh) terapTarikh(r.tarikh); else muatTarikh();
         try { var c = Object.assign({}, r); delete c.tarikh; if (c.solat) c.solat = Object.assign({}, c.solat, { zones: [] }); localStorage.setItem(hiCacheKey(), JSON.stringify(c)); } catch (e) {}
@@ -9160,6 +9301,11 @@ var WHO_P = {"WFA_B":[[0,2.5,2.9,3.3,3.9,4.3],[1,3.4,3.9,4.5,5.1,5.7],[2,4.4,4.9
 
       // 2. Perlu tindakan (Q1: dikumpul; Q2: butang terus; Q3: tunda)
       var items = [], T = HI_TUNDA || {};
+      bqMuat();
+      if (BQ.length) items.push({ days: -9999, html: '<div class="g-row"><div class="g-ic soon">📶</div><button type="button" class="g-t kd-t" onclick="bqBuka()"><b>' + BQ.length + ' transaksi belum dihantar</b><span class="hi-sub">' +
+        (BQ.some(function(x) { return x.ralat; }) ? 'Ada yang ditolak. Tekan untuk semak' : 'Disimpan dalam telefon ini') + '</span></button><button class="btn btn-use kd-sm" onclick="bqBuka()">Lihat</button></div>' });
+      if (HI_SANDAR !== null && (!HI_SANDAR || hariKe(HI_SANDAR) <= -3) && !T['sandaran:x:']) items.push({ days: -9998, html: '<div class="g-row"><div class="g-ic late">💾</div><button type="button" class="g-t kd-t" onclick="lagiBuka(\'sistem\')"><b>' +
+        (HI_SANDAR ? 'Sandaran terhenti sejak ' + esc(pendek(HI_SANDAR)) : 'Data belum pernah disandarkan') + '</b><span class="hi-sub">Hidupkan semula atau buat sandaran sekarang</span></button><button class="btn btn-use kd-sm" onclick="lagiBuka(\'sistem\')">Buka</button>' + hiTundaBtn('sandaran:x:') + '</div>' });
       (localTugasan || []).forEach(function(r) {
         if (r.status === 'completed' || !r.due) return;
         if (hariKe(r.due) > (r.remind === '' || r.remind == null ? 1 : Number(r.remind))) return;   // ikut "Ingatkan (hari awal)"
