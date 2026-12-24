@@ -3818,7 +3818,7 @@
 
     function logKeluar() {
       if (!confirm('Log keluar dari peranti ini? PIN akan diminta semula.')) return;
-      trQ = {}; trQSimpan();
+      trQ = {}; trQSimpan(); jlQ = {}; jlQSimpan(); jlQDimuat = false;
       var t = SESI.token;
       try { Object.keys(localStorage).forEach(function(k) { if (k.indexOf('hub_hi_') === 0) localStorage.removeItem(k); }); } catch (e) {}
       if (HAS_GAS && t) google.script.run.withFailureHandler(function() {}).logout(t);
@@ -3861,6 +3861,7 @@
       { k: 'rosak', i: '🛠️', n: 'Kerosakan', hidden: true },
       { k: 'dokumen', i: '📂', n: 'Dokumen Penting' },
       { k: 'keluarga', i: '🎂', n: 'Keluarga', hidden: true },
+      { k: 'jalan', i: '🧳', n: 'Perjalanan' },
       { k: 'cukai', i: '🧮', n: 'Fail Cukai' },
       { k: 'tahunan', i: '🗓️', n: 'Laporan setahun', hidden: true },
       { k: 'log', i: '🕘', n: 'Sejarah Aktiviti' }
@@ -4451,6 +4452,11 @@
         render: function() { return kewanganHtml(); }
       },
 
+      jalan: {
+        toolbar: function() { return jlBuka ? '<button class="ph-btn ghost" onclick="jlSemua()">‹ Semua</button><button class="ph-btn" onclick="jlSunting()">✏️ Ubah</button>' : '<button class="ph-btn" onclick="jlBaru()">＋ Perjalanan</button>'; },
+        render: function() { return jlHtml(); }
+      },
+
       cukai: {
         toolbar: function() { return ''; },
         render: function() { return cukaiHtml(CUKAI); }
@@ -4858,7 +4864,7 @@
 
     // ---------- SISTEM & SANDARAN ----------
     // Mesti sama dengan VERSI_CODE_ (Code.gs) dan VERSI_MODUL_ (Modul.gs)
-    var VERSI_UI = '2026-12-24a';
+    var VERSI_UI = '2026-12-24b';
     var bkData = null;
 
     function muatSandaran() {
@@ -5334,6 +5340,167 @@
       document.addEventListener('scroll', function() { if (tip) tip.style.display = 'none'; }, { passive: true });
     })();
 
+    // ---------- PERJALANAN ----------
+    var JL = null, jlBuka = '', jlKump = '';
+    var JL_IC = { 'Dokumen & wang': '🪪', 'Pakaian': '👕', 'Barang mandi': '🧴', 'Barang anak': '🍼', 'Ubat': '💊', 'Peranti': '🔌', 'Makanan': '🍱', 'Kereta': '🚗', 'Rumah sebelum keluar': '🏠', 'Lain-lain': '📦' };
+    // Tanda yang belum disahkan pelayan: { idPerjalanan: { idPerkara: { d: siap, n: nombor tanda } } }
+    var jlQ = {}, jlQN = 0, jlQSibuk = false, jlQGagal = 0, jlQT = null, jlQDimuat = false;
+    function jlQKunci() { return 'hub_jalan_' + (SESI.who || ACTOR || 'x'); }
+    function jlQSimpan() { try { if (Object.keys(jlQ).length) localStorage.setItem(jlQKunci(), JSON.stringify(jlQ)); else localStorage.removeItem(jlQKunci()); } catch (e) {} }
+    function jlQMuat() {
+      if (jlQDimuat) return;
+      jlQDimuat = true;
+      try { jlQ = JSON.parse(localStorage.getItem(jlQKunci()) || '{}') || {}; } catch (e) { jlQ = {}; }
+      Object.keys(jlQ).forEach(function(t) { Object.keys(jlQ[t]).forEach(function(i) { jlQ[t][i].n = ++jlQN; }); });
+    }
+    function jlTindih(t) {
+      var q = jlQ[t.id] || {};
+      t.items.forEach(function(x) { if (q[x.i]) x.d = q[x.i].d ? 1 : 0; });
+      t.siap = t.items.filter(function(x) { return x.d; }).length; t.n = t.items.length;
+      return t;
+    }
+    function jlQHantar() {
+      if (jlQSibuk || !SESI.token) return;
+      var id = Object.keys(jlQ)[0];
+      if (!id) { jlQStatus(); return; }
+      if (!navigator.onLine) { jlQGagal++; jlQStatus(); jlQJadual(); return; }
+      jlQSibuk = true;
+      var hantar = {}, tamat = false, list = Object.keys(jlQ[id]).map(function(i) { hantar[i] = jlQ[id][i].n; return { i: i, d: jlQ[id][i].d }; });
+      var had = setTimeout(function() { selesai(false); }, 25000);
+      function selesai(ok, mesej) {
+        if (tamat) return; tamat = true; clearTimeout(had); jlQSibuk = false;
+        if (!ok && /tidak dijumpai/.test(mesej || '')) { delete jlQ[id]; ok = true; hantar = {}; }   // perjalanan sudah dipadam di telefon lain
+        if (!ok) { jlQGagal++; jlQStatus(); jlQJadual(); return; }
+        Object.keys(hantar).forEach(function(i) { if (jlQ[id] && jlQ[id][i] && jlQ[id][i].n === hantar[i]) delete jlQ[id][i]; });
+        if (jlQ[id] && !Object.keys(jlQ[id]).length) delete jlQ[id];
+        jlQGagal = 0; jlQSimpan(); jlQStatus();
+        if (Object.keys(jlQ).length) jlQHantar();
+      }
+      rpc('jalanTanda', [id, list], function() { selesai(true); }, null, 'senyap', function(m) { selesai(false, m); });
+    }
+    function jlQJadual() { clearTimeout(jlQT); jlQT = setTimeout(jlQHantar, Math.min(120000, 10000 * Math.max(1, jlQGagal))); }
+    function jlQStatus() {
+      var el = document.getElementById('jlQNota'), n = 0;
+      Object.keys(jlQ).forEach(function(t) { n += Object.keys(jlQ[t]).length; });
+      if (el) { el.style.display = n && jlQGagal ? 'block' : 'none'; el.innerText = '📶 Isyarat lemah. ' + n + ' tanda disimpan dalam telefon dan akan dihantar secara automatik.'; }
+    }
+    window.addEventListener('online', jlQHantar);
+
+    function jlMuat(cb) {
+      rpc('jalanData', [], function(r) { jlQMuat(); JL = r; JL.trips.forEach(jlTindih); if (Object.keys(jlQ).length) jlQHantar(); cb(); });
+    }
+    function jlCari(id) { return ((JL && JL.trips) || []).find(function(t) { return t.id === id; }); }
+    function jlGanti(t) {   // simpan jawapan pelayan tanpa memuat semula semuanya
+      jlTindih(t);
+      var i = JL.trips.findIndex(function(x) { return x.id === t.id; });
+      if (i < 0) JL.trips.push(t); else JL.trips[i] = t;
+      jlLukis();
+    }
+    function jlLukis() { if (currentMod === 'jalan') { var y = window.scrollY; renderModul(); window.scrollTo(0, y); } }
+    function jlLihat(id) { jlBuka = id; renderModul(); window.scrollTo(0, 0); }
+    function jlSemua() { jlBuka = ''; renderModul(); window.scrollTo(0, 0); }
+    function jlJulat(t) { return pendek(t.start) + (t.end !== t.start ? ' – ' + pendek(t.end) : ''); }
+
+    function jlHtml() {
+      if (!JL) return emptyMsg('Memuatkan…');
+      var t = jlBuka ? jlCari(jlBuka) : null;
+      if (t) return jlSatuHtml(t);
+      if (jlBuka) { jlBuka = ''; document.getElementById('modToolbar').innerHTML = MOD_UI.jalan.toolbar(); }
+      var kini = getTodayKey(), depan = JL.trips.filter(function(x) { return x.end >= kini; }).sort(function(a, b) { return a.start < b.start ? -1 : 1; });
+      var lepas = JL.trips.filter(function(x) { return x.end < kini; }).sort(function(a, b) { return a.start < b.start ? 1 : -1; });
+      if (!JL.trips.length) return '<div class="empty-state"><b>Belum ada perjalanan</b><br>Pilih balik kampung, bercuti atau luar negara. Senarai barang, semakan kereta dan kunci rumah disediakan untuk anda.<br><button class="btn btn-add" style="margin-top:12px;" onclick="jlBaru()">Buat senarai pertama</button></div>';
+      var h = depan.length ? sec('Akan datang', depan.map(function(x) {
+        var d = hariKe(x.start);
+        return '<button class="g-row" data-id="' + esc(x.id) + '" onclick="jlLihat(this.dataset.id)"><div class="g-ic">🧳</div><div class="g-t"><b>' + esc(x.title) + '</b><span>' + esc(jlJulat(x)) + ' · ' + x.siap + '/' + x.n + ' siap</span>' + pbar(x.n ? x.siap / x.n * 100 : 0) + '</div>' +
+          (d >= 0 ? pillHari(d) : '<span class="pill ok">Sedang berjalan</span>') + '</button>';
+      }).join('')) : '';
+      if (lepas.length) h += sec('Perjalanan lepas', lepas.map(function(x) {
+        return '<div class="g-row"><button type="button" class="g-t kd-t" data-id="' + esc(x.id) + '" onclick="jlLihat(this.dataset.id)"><b>' + esc(x.title) + '</b><span>' + esc(jlJulat(x)) + ' ' + x.start.substring(0, 4) + ' · ' + x.n + ' perkara</span></button>' +
+          '<button class="btn btn-use kd-sm" data-id="' + esc(x.id) + '" onclick="jlBaru(this.dataset.id)">Guna semula</button></div>';
+      }).join(''));
+      return h;
+    }
+    function jlSatuHtml(t) {
+      var pct = t.n ? t.siap / t.n * 100 : 0, d = hariKe(t.start), h = '';
+      h += '<div id="jlQNota" class="readonly-note" role="status"></div>';
+      h += '<div class="dk-budget"><div class="dk-budget-t"><span>' + esc(t.title) + '</span><b>' + t.siap + '/' + t.n + '</b><span>siap</span></div>' + pbar(pct) +
+        '<div class="dk-budget-n">' + esc(jlJulat(t)) + (d > 0 ? ' · bertolak ' + d + ' hari lagi' : d === 0 ? ' · bertolak hari ini' : '') + (t.n && t.siap === t.n ? ' · ✅ Semua sudah siap. Selamat jalan!' : '') + '</div></div>';
+      h += '<div class="dk-add"><input type="text" id="jlTeks" placeholder="Tambah perkara, asing dengan koma" autocomplete="off" aria-label="Perkara baharu" onkeydown="if (event.key === \'Enter\') { event.preventDefault(); jlTambah(); }"><button class="btn btn-add" onclick="jlTambah()">Tambah</button></div>' +
+        '<div class="form-group" style="margin:0 0 16px;"><label for="jlKump">Kumpulan untuk perkara baharu</label><select id="jlKump" onchange="jlKump=this.value">' + JL.kump.map(function(g) { return '<option' + (g === (jlKump || 'Lain-lain') ? ' selected' : '') + '>' + esc(g) + '</option>'; }).join('') + '</select></div>';
+      JL.kump.forEach(function(g) {
+        var l = t.items.filter(function(x) { return x.g === g; });
+        if (!l.length) return;
+        var s = l.filter(function(x) { return x.d; }).length;
+        h += '<section class="sec"><div class="lbl"><span>' + JL_IC[g] + ' ' + esc(g) + ' · ' + s + '/' + l.length + (s === l.length ? ' ✓' : '') + '</span></div><div class="g">' + l.map(function(x) {
+          return '<div class="dk-cart' + (x.d ? ' on' : '') + '"><button type="button" class="dk-ck" role="checkbox" aria-checked="' + !!x.d + '" aria-label="Siap: ' + esc(x.t) + '" data-i="' + esc(x.i) + '" onclick="jlTanda(this.dataset.i)">' +
+            '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="m5 12.5 4.5 4.5L19 7.5" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/></svg></button>' +
+            '<button type="button" class="dk-main" data-i="' + esc(x.i) + '" onclick="jlTanda(this.dataset.i)"><b>' + esc(x.t) + '</b></button>' +
+            '<button type="button" class="btn btn-edit kd-sm" aria-label="Ubah: ' + esc(x.t) + '" data-i="' + esc(x.i) + '" onclick="jlUbahItem(this.dataset.i)">✏️</button></div>';
+        }).join('') + '</div></section>';
+      });
+      h += '<button class="btn btn-use" style="width:100%;" onclick="jlBaru(jlBuka)">🔁 Guna senarai ini untuk perjalanan lain</button>';
+      setTimeout(jlQStatus, 0);
+      return h;
+    }
+    function jlTanda(i) {
+      var t = jlCari(jlBuka), x = t && t.items.find(function(y) { return y.i === i; });
+      if (!x) return;
+      x.d = x.d ? 0 : 1;
+      try { if (navigator.vibrate) navigator.vibrate(8); } catch (e) {}
+      if (!jlQ[t.id]) jlQ[t.id] = {};
+      jlQ[t.id][i] = { d: !!x.d, n: ++jlQN }; jlQSimpan();
+      jlTindih(t); jlLukis(); jlQHantar();
+    }
+    function jlTambah() {
+      var el = document.getElementById('jlTeks'), v = el.value.trim();
+      if (!v) { el.focus(); return; }
+      el.disabled = true;
+      rpc('jalanTambah', [jlBuka, document.getElementById('jlKump').value, v], function(r) {
+        jlGanti(r.trip);
+        var e2 = document.getElementById('jlTeks'); if (e2) e2.focus({ preventScroll: true });
+      }, function() { var e3 = document.getElementById('jlTeks'); if (e3) e3.disabled = false; });
+    }
+    function jlUbahItem(i) {
+      var id = jlBuka, x = (jlCari(id) || { items: [] }).items.find(function(y) { return y.i === i; });
+      if (!x) return;
+      openForm({ title: '✏️ Ubah perkara', submitLabel: 'Simpan', fields: [{ k: 't', l: 'Perkara', t: 'text', req: true, max: 80 }, { k: 'g', l: 'Kumpulan', t: 'select', opts: JL.kump }], values: { t: x.t, g: x.g },
+        onSubmit: function(v, fin) { rpc('jalanItem', [id, i, v], function(r) { closeForm(); jlGanti(r.trip); }, fin); } });
+      document.getElementById('formBody').insertAdjacentHTML('beforeend', '<button type="button" class="btn btn-del" id="jlBuang">🗑️ Buang daripada senarai</button>');
+      document.getElementById('jlBuang').onclick = function() { rpc('jalanItem', [id, i, { padam: true }], function(r) { closeForm(); jlGanti(r.trip); toast('Dibuang'); }); };
+    }
+    // dari: id perjalanan lama untuk disalin (tanda dikosongkan)
+    function jlBaru(dari) {
+      var asal = dari ? jlCari(dari) : null;
+      openForm({ title: asal ? '🔁 Guna semula senarai' : '🧳 Perjalanan baharu', submitLabel: 'Buat senarai',
+        intro: asal ? 'Semua ' + asal.n + ' perkara daripada "' + esc(asal.title) + '" disalin tanpa tanda.' : '',
+        fields: (asal ? [] : [{ k: 'jenis', l: 'Jenis perjalanan', t: 'select', opts: JL.jenis }]).concat([{ k: 'title', l: 'Nama', t: 'text', max: 80, req: !!asal, ph: 'cth: Balik kampung Raya' },
+          { k: 'start', l: 'Bertolak', t: 'date', req: true, half: true }, { k: 'end', l: 'Balik', t: 'date', half: true }]),
+        values: { jenis: JL.jenis[0], title: asal ? asal.title : '', start: '', end: '' },
+        onSubmit: function(v, fin) {
+          var p = { title: v.title || v.jenis, start: v.start, end: v.end };
+          if (asal) p.dari = asal.id;
+          else { p.jenis = v.jenis; p.anak = document.getElementById('jlAnak').checked; p.kereta = document.getElementById('jlKereta').checked; }
+          rpc('jalanBuat', [p], function(r) { closeForm(); jlBuka = r.trip.id; jlGanti(r.trip); window.scrollTo(0, 0); logAct('Perjalanan', 'buat senarai', r.trip.title); toast('🧳 ' + r.trip.n + ' perkara disediakan'); muatTarikh(); }, fin);
+        } });
+      if (!asal) document.getElementById('formBody').insertAdjacentHTML('beforeend', [['jlAnak', 'Bawa anak kecil'], ['jlKereta', 'Naik kereta sendiri']].map(function(x) {
+        return '<label style="display:flex; align-items:center; gap:10px; min-height:44px; cursor:pointer;"><input type="checkbox" id="' + x[0] + '" checked style="width:20px; height:20px;"> ' + x[1] + '</label>'; }).join(''));
+    }
+    function jlSunting() {
+      var t = jlCari(jlBuka);
+      if (!t) return;
+      openForm({ title: '✏️ Ubah perjalanan', submitLabel: 'Simpan', fields: [{ k: 'title', l: 'Nama', t: 'text', req: true, max: 80 }, { k: 'start', l: 'Bertolak', t: 'date', req: true, half: true }, { k: 'end', l: 'Balik', t: 'date', half: true }],
+        values: { title: t.title, start: t.start, end: t.end },
+        onSubmit: function(v, fin) { rpc('jalanEdit', [t.id, v], function(r) { closeForm(); jlGanti(r.trip); muatTarikh(); }, fin); } });
+      document.getElementById('formBody').insertAdjacentHTML('beforeend', '<button type="button" class="btn btn-del" id="jlPadam">🗑️ Padam perjalanan</button>');
+      document.getElementById('jlPadam').onclick = function() {
+        if (!confirm('Padam "' + t.title + '" dan senarainya?')) return;
+        rpc('modDelete', ['jalan', t.id], function() {
+          closeForm(); delete jlQ[t.id]; jlQSimpan(); JL.trips = JL.trips.filter(function(x) { return x.id !== t.id; });
+          logAct('Perjalanan', 'padam', t.title); jlSemua(); muatTarikh();
+        });
+      };
+    }
+
     // ---------- FAIL CUKAI ----------
     var CUKAI = null, CUKAI_KAT = [], ckWho = '', ckTahun = 0, ckKumpulBusy = false;
     function ckKat(k) { return CUKAI_KAT.find(function(c) { return c.k === k; }) || { k: k, n: k, g: '', h: '', d: '' }; }
@@ -5395,7 +5562,7 @@
       };
       h += sec('Isi dalam e-Filing · ' + ckWho, ada.length ? ada.map(baris).join('') + '<div class="g-foot">Ruang ialah rujukan Borang BE 2025. Nombornya mungkin berubah dalam borang ' + D.year + '. Jika anda ada pendapatan perniagaan, borang B menggunakan huruf lain.</div>'
         : '<div class="g-row"><div class="g-t"><b>Belum ada rekod untuk ' + esc(ckWho) + '</b><span>Tekan Ya pada cadangan di atas, atau pilih "Tuntutan cukai" semasa merekod belanja.</span></div></div>',
-        ada.length ? '<button onclick="ckSalin()">Salin</button>' : '');
+        ada.length ? '<button onclick="ckSalin(this)">Salin</button>' : '');
       if (['Suami', 'Isteri'].every(function(w) { return (D.kira[w] || []).some(function(k) { return k.g === 'TASKA' && k.spent > 0; }); }))
         h += '<div class="readonly-note" style="display:block;">⚠️ Yuran taska atau tadika ditanda untuk Suami dan Isteri. Hanya seorang boleh menuntutnya. Tukar supaya semuanya di bawah seorang sahaja.</div>';
       if (ckWho === 'Suami' && ada.some(function(k) { return k.g === 'SUSU'; }))
@@ -5483,14 +5650,14 @@
         ckSegar();
       }, function() { ckKumpulBusy = false; if (currentMod === 'cukai') renderModul(); });
     }
-    function ckSalin() {
+    function ckSalin(btn) {
       var L = ['Cukai ' + CUKAI.year + ' · ' + ckWho];
       (CUKAI.kira[ckWho] || []).forEach(function(k) {
         if (!(k.spent > 0)) return;
         var g = ckGrp(k.g);
         L.push((g.be ? g.be + ' ' : '') + g.n + ': RM ' + k.isi.toFixed(2));
       });
-      salinTeks(L.join('\n'));
+      salinTeks(L.join('\n'), btn);
     }
 
     // Bahagian "Tuntutan cukai" dalam borang transaksi
@@ -6245,7 +6412,7 @@
 
     // ---------- PEMUAT & PAPARAN MODUL ----------
     // Q1: modul dikumpulkan; tetapan sebagai senarai baris, setiap satu membuka halaman sendiri
-    var LAGI_KUMP = [['Keluarga', ['anak', 'sekolah', 'kesihatan']], ['Rumah & harta', ['rumah', 'kenderaan', 'dokumen']], ['Lain', ['belanja', 'cukai', 'tarikh', 'wishlist', 'log']]];
+    var LAGI_KUMP = [['Keluarga', ['anak', 'sekolah', 'kesihatan', 'jalan']], ['Rumah & harta', ['rumah', 'kenderaan', 'dokumen']], ['Lain', ['belanja', 'cukai', 'tarikh', 'wishlist', 'log']]];
     var LAGI_SET = [['tema', '🎨', 'Tema', 'Terang, gelap atau automatik'], ['peringatan', '🔔', 'Peringatan harian', 'Ringkasan setiap pagi melalui e-mel atau Telegram'],
       ['telegram', '✈️', 'Bot Telegram & notifikasi', 'Sambungan, group keluarga dan jenis notifikasi'], ['pin', '🔑', 'PIN & peranti', 'Tukar PIN dan peranti yang log masuk'],
       ['sistem', '💾', 'Sistem & sandaran', 'Sandaran, pemulihan dan muat turun data'], ['solat', '🕌', 'Waktu solat', 'Zon waktu solat JAKIM'],
@@ -6358,6 +6525,7 @@
       if (key === 'resepi') { bukaDapur('resepi'); return; }
       if (key === 'tumbesaran') key = 'anak';
       if (key === 'kereta') key = 'kenderaan';
+      if (key === 'jalan') jlBuka = '';
       var meta = metaOf(key);
       currentMod = key;
       document.getElementById('modTitle').innerText = key === 'belanja' ? 'Bajet' : meta.n;
@@ -6381,6 +6549,7 @@
       if (key === 'kesihatan') { ksMuat(renderModul); return; }
       if (key === 'wishlist') { wlMuat(renderModul); return; }
       if (key === 'cukai') { ckMuat(renderModul); return; }
+      if (key === 'jalan') { jlMuat(renderModul); return; }
       if (key === 'tahunan') { var goY = function() { thMuat(renderModul); }; if (KATEGORI.length) goY(); else muatKewangan(goY); return; }
       if (key === 'tarikh') { rpc('tarikhList', [], function(r) { TARIKH = r.items || []; modData.tarikh = TARIKH; renderModul(); renderCalendar(); }); return; }
       if (key === 'analitik') {
@@ -8850,6 +9019,7 @@ var WHO_P = {"WFA_B":[[0,2.5,2.9,3.3,3.9,4.3],[1,3.4,3.9,4.5,5.1,5.7],[2,4.4,4.9
       var t = TARIKH[i];
       if (!t) return;
       if (t.mod === 'tabung') { bukaModul('tabung'); return; }
+      if (t.mod === 'jalan') { bukaModul('jalan'); jlBuka = t.id; return; }
       if (t.mod === 'vaksin') { modState.ksChild = (t.rec || {}).name || ''; bukaModul('vaksin'); return; }
       if (t.mod === 'temujanji') { ksMuat(function() { ksTjForm((KS.temujanji || []).find(function(x) { return x.id === t.id; }) || null); }); return; }
       if (t.mod === 'kad') { var goK = function() { kadBayarForm(t.id); }; if (!KEW) muatKewangan(goK); else goK(); return; }
@@ -8923,8 +9093,8 @@ var WHO_P = {"WFA_B":[[0,2.5,2.9,3.3,3.9,4.3],[1,3.4,3.9,4.5,5.1,5.7],[2,4.4,4.9
       }, onDone, true);
     }
     // Q2: tindakan terus dari Hari Ini
-    var HI_AKSI = { laukAnak: 'Habis', vaksin: 'Rekod', bil: 'Bayar', hutang: 'Bayar', kad: 'Bayar', tabung: 'Simpan', kereta: 'Perbaharui', kenderaan: 'Servis', dokumen: 'Perbaharui', tumbesaran: 'Ukur' };
-    var HI_IC = { laukAnak: '🍼', vaksin: '💉', temujanji: '🩺', kad: '💳', tabung: '🎯', tumbesaran: '📏', kereta: '🚗', kenderaan: '🔧', hutang: '💳', bil: '🧾', dokumen: '📂' };
+    var HI_AKSI = { laukAnak: 'Habis', jalan: 'Semak', vaksin: 'Rekod', bil: 'Bayar', hutang: 'Bayar', kad: 'Bayar', tabung: 'Simpan', kereta: 'Perbaharui', kenderaan: 'Servis', dokumen: 'Perbaharui', tumbesaran: 'Ukur' };
+    var HI_IC = { laukAnak: '🍼', jalan: '🧳', vaksin: '💉', temujanji: '🩺', kad: '💳', tabung: '🎯', tumbesaran: '📏', kereta: '🚗', kenderaan: '🔧', hutang: '💳', bil: '🧾', dokumen: '📂' };
     function hiAksi(mod, id, sub, child) {
       hiPerluMuat = true;
       var list = function(k, cb) { rpc('modList', [k], function(r) { modData[k] = r.rows || []; cb(); }); };
@@ -8939,6 +9109,7 @@ var WHO_P = {"WFA_B":[[0,2.5,2.9,3.3,3.9,4.3],[1,3.4,3.9,4.5,5.1,5.7],[2,4.4,4.9
       });
       if (mod === 'dokumen') return dokMuat(function() { dokBaharu(id); });
       if (mod === 'laukAnak') { hiPerluMuat = false; rpc('laukStatus', [id, 'Habis'], function() { toast('✓ Ditanda habis'); LA = null; muatHariIni(); }); return; }
+      if (mod === 'jalan') { hiPerluMuat = false; bukaModul('jalan'); jlBuka = id; return; }
       if (mod === 'vaksin') { hiPerluMuat = false; modState.ksChild = child || ''; modState.ksTab = 'vaksin'; return bukaModul('vaksin'); }
       if (mod === 'tumbesaran') return withSchema(function() { openRecordForm('tumbesaran', null, { child: child || '', date: getTodayKey() }); });
       hiPerluMuat = false; bukaModul(mod);
