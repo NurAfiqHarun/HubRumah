@@ -1385,6 +1385,7 @@
       <div class="card set-card" id="tgCard" data-set="telegram">
         <h3 class="card-title">Bot Telegram</h3>
         <div id="tgBody"><div class="empty-state">Memuatkan…</div></div>
+        <div id="ntBody"></div>
       </div>
       <div class="card set-card" id="pinCard" data-set="pin">
         <h3 class="card-title">PIN &amp; log masuk</h3>
@@ -2043,7 +2044,7 @@
       if (fab) fab.style.display = 'none';   // butang tambah kini di kepala halaman
       var kb = document.getElementById('modKembali');
       if (kb) { kb.style.display = diBajet ? 'none' : ''; kb.innerText = KEW_SUB[currentMod] ? '‹ Bajet' : '‹ Lagi'; }
-      if (tabId === 'tab-lagi') { muatPeringatan(); muatSandaran(); renderTemaBar(); muatTelegram(); }
+      if (tabId === 'tab-lagi') { muatPeringatan(); muatSandaran(); renderTemaBar(); muatTelegram(); muatNotif(); }
       if (tabId === 'tab-tugasan') muatTugasan();
       window.scrollTo({ top: 0, behavior: 'smooth' });
       kemasBarAtas();
@@ -2167,7 +2168,7 @@
         if (r.lastPoll) L.push('🕘 Semakan terakhir: ' + esc(r.lastPoll));
         if (r.lastError) L.push('🧾 Ralat terakhir: ' + esc(r.lastError));
         document.getElementById('tgDiag').innerHTML = '<div class="rem-status" style="line-height:1.7;">' + L.join('<br>') + '</div>';
-        if (r.linked.Suami !== tgStat.linked.Suami || r.linked.Isteri !== tgStat.linked.Isteri || r.group !== !!tgStat.group) { tgPair = null; tgPairG = null; muatTelegram(); }
+        if (r.linked.Suami !== tgStat.linked.Suami || r.linked.Isteri !== tgStat.linked.Isteri || r.group !== !!tgStat.group) { tgPair = null; tgPairG = null; muatTelegram(); muatNotif(); }
       }, function() { if (b) { b.disabled = false; b.innerText = 'Semak sekarang'; } });
     }
 
@@ -2199,6 +2200,57 @@
     function tgPutus() {
       if (!confirm('Putuskan Telegram anda daripada Hub Rumah? Ringkasan harian tidak lagi dihantar ke Telegram anda.')) return;
       rpc('telegramUnlink', [], function() { toast('Telegram diputuskan'); muatTelegram(); muatPeringatan(); });
+    }
+
+    // ---------- NOTIFIKASI BANK (dalam kad Bot Telegram) ----------
+    var ntStat = null, ntFon = /iphone|ipad|ipod/i.test(navigator.userAgent) ? 'i' : 'a';
+    function muatNotif() { rpc('notifData', [], function(r) { ntStat = r; renderNotif(); }, null, true); }
+    function ntPautan(b) { return ntStat.url + '&b=' + b + '&d=' + ntFon; }
+    function renderNotif() {
+      var el = document.getElementById('ntBody'), s = ntStat;
+      if (!el || !s) return;
+      var h = '<div class="lbl" style="margin:16px 0 6px;">Notifikasi bank</div>';
+      if (!s.on) {
+        h += '<div class="mod-row" style="margin:0 0 10px;">Telefon anda menghantar notifikasi TNG, Bank Islam dan Maybank ke Hub Rumah. Bot kemudian bertanya sebelum merekodkannya. Notifikasi berkod TAC atau OTP dibuang.</div>' +
+          (s.tg ? '<div class="mod-actions" style="justify-content:flex-start;"><button class="btn btn-add" style="width:auto;" onclick="ntKunci(\'baru\')">Hidupkan</button></div>'
+                : '<div class="mod-row">Sambung Telegram anda dahulu.</div>');
+      } else {
+        h += '<div class="g" style="background:var(--surface); margin-bottom:12px;">' +
+          '<div class="g-row"><div class="g-ic ' + (s.last ? 'ok' : '') + '">🔔</div><div class="g-t"><b>Notifikasi terakhir</b><span>' + (s.last ? esc(s.last.at + ' · ' + s.last.teks) : 'Belum ada yang diterima') + '</span></div></div>' +
+          '<label class="g-row"><div class="g-t"><b>Telefon ini</b><span>Setiap telefon ada pautan sendiri</span></div><select onchange="ntFon = this.value; renderNotif();" style="width:auto; max-width:130px;">' +
+          [['a', 'Android'], ['i', 'iPhone']].map(function(o) { return '<option value="' + o[0] + '"' + (ntFon === o[0] ? ' selected' : '') + '>' + o[1] + '</option>'; }).join('') + '</select></label>' +
+          s.banks.map(function(b) {
+            return '<div class="g-row"><div class="g-t"><b>' + esc(b.n) + '</b><span>' + (b.akaun ? 'Akaun: ' + esc(b.akaun) : 'Tiada akaun sepadan. Akaun lalai digunakan.') + '</span></div>' +
+              '<button class="btn btn-edit" data-b="' + esc(b.k) + '" onclick="ntSalin(this.dataset.b)">Salin pautan</button></div>';
+          }).join('') + '</div>';
+        h += '<details><summary class="mod-row" style="cursor:pointer; font-weight:600; color:var(--ink-2);">Cara pasang di ' + (ntFon === 'i' ? 'iPhone' : 'Android') + '</summary><ol class="install-steps">' +
+          (ntFon === 'i'
+            ? '<li>Perlu iOS 27. Buka <b>Shortcuts &gt; Automation</b> dan cipta automasi baharu.</li><li>Pilih <b>Notification</b>, kemudian pilih app bank. Buat satu automasi untuk setiap bank.</li>' +
+              '<li>Jika ada pilihan <b>Run Immediately</b>, pilih itu supaya ia berjalan tanpa bertanya.</li><li>Tambah tindakan <b>Get Contents of URL</b> dan tampal pautan bank itu.</li>' +
+              '<li>Tukar Method kepada <b>POST</b> dan Request Body kepada <b>JSON</b>. Tambah medan Text: kunci <b>t</b>, nilai <b>Message</b> atau <b>Body</b> daripada notifikasi.</li>'
+            : '<li>Pasang <b>MacroDroid</b> dan benarkan akses notifikasi. Buat satu makro untuk setiap bank.</li><li><b>Trigger</b>: Notification &gt; Notification Received, pilih app bank itu sahaja.</li>' +
+              '<li><b>Action</b>: HTTP Request, kaedah <b>POST</b>, dan tampal pautan bank itu.</li><li>Dalam <b>Content Body</b>, pilih jenis <b>text/plain</b>. Tekan butang <b>…</b> dan masukkan tajuk serta teks notifikasi.</li>' +
+              '<li>Matikan pengoptimuman bateri untuk MacroDroid supaya ia tidak dihentikan.</li>') +
+          '</ol></details>' +
+          '<div class="mod-row">Pautan ini rahsia. Sesiapa yang memilikinya boleh menghantar cadangan palsu, tetapi tidak boleh membaca data anda. Jika terdedah, tukar pautan dan kemas kini telefon.</div>' +
+          '<div class="mod-actions" style="justify-content:flex-start;"><button class="btn btn-edit" id="btnNtUji" onclick="ntUji()">Uji pautan</button><button class="btn btn-edit" onclick="muatNotif()">Semak semula</button>' +
+          '<button class="btn btn-edit" onclick="ntKunci(\'baru\', \'Tukar pautan? Pautan lama terus berhenti berfungsi pada semua telefon anda.\')">Tukar pautan</button>' +
+          '<button class="btn btn-del" onclick="ntKunci(\'mati\', \'Matikan notifikasi bank anda?\')">Matikan</button></div>';
+      }
+      el.innerHTML = h;
+    }
+    function ntKunci(aksi, tanya) {
+      if (tanya && !confirm(tanya)) return;
+      rpc('notifKunci', [aksi], function(r) { ntStat = r; renderNotif(); toast(r.on ? 'Pautan sedia untuk disalin' : 'Dimatikan'); });
+    }
+    function ntSalin(b) {
+      if (!ntStat.url) return alert('Pautan app tidak dapat dibaca. Buka app melalui pautan /exec dan cuba lagi.');
+      var t = ntPautan(b), ok = function() { toast('Pautan disalin'); }, tunjuk = function() { prompt('Salin pautan ini:', t); };
+      if (navigator.clipboard && navigator.clipboard.writeText) navigator.clipboard.writeText(t).then(ok, tunjuk); else tunjuk();
+    }
+    function ntUji() {
+      var b = document.getElementById('btnNtUji'); if (b) { b.disabled = true; b.innerText = 'Menguji…'; }
+      rpc('notifUji', [], function() { toast('Pautan berfungsi'); }, function() { if (b) { b.disabled = false; b.innerText = 'Uji pautan'; } });
     }
 
     // ---------- TEMA ----------
@@ -4928,7 +4980,7 @@
 
     // ---------- SISTEM & SANDARAN ----------
     // Mesti sama dengan VERSI_CODE_ (Code.gs) dan VERSI_MODUL_ (Modul.gs)
-    var VERSI_UI = '2026-12-24c';
+    var VERSI_UI = '2026-12-28a';
     var bkData = null;
 
     function muatSandaran() {

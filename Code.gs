@@ -23,7 +23,7 @@
 
 // Versi fail ini. Mesti sama dengan VERSI_MODUL_ (Modul.gs) dan VERSI_UI (Index.html).
 // "Semak sistem" dalam app akan memberi amaran jika ada fail yang tertinggal versi lama.
-var VERSI_CODE_ = '2026-12-24c';
+var VERSI_CODE_ = '2026-12-28a';
 
 function prop_(k) {
   var v = (PropertiesService.getScriptProperties().getProperty(k) || '').trim();
@@ -78,6 +78,22 @@ function doGet() {
   try { out.setFaviconUrl(prop_('APP_ICON_URL') || 'https://cdn.jsdelivr.net/gh/jdecked/twemoji@15.1.0/assets/72x72/1f3e1.png'); } catch (e3) {}
   out.setXFrameOptionsMode(prop_('ALLOW_EMBED') === '1' ? HtmlService.XFrameOptionsMode.ALLOWALL : HtmlService.XFrameOptionsMode.DEFAULT);
   return out;
+}
+
+// Satu-satunya titik masuk POST: teks notifikasi bank daripada telefon (lihat NOTIFIKASI BANK dalam Modul.gs).
+// Tanpa kunci rahsia yang sah tiada apa-apa berlaku. Tiada data dipulangkan, dan permintaan ini tidak membuka sesi (AUTH_OK_ kekal false).
+function doPost(e) {
+  var ok = false;
+  try {
+    var q = (e && e.parameter) || {}, isi = String((e && e.postData && e.postData.contents) || ''), j = {};
+    var who = ntSiapa_(q.k);
+    if (who && isi.length <= 8000) {
+      if (/^\s*\{/.test(isi)) { try { j = JSON.parse(isi) || {}; } catch (e1) { j = {}; } }
+      if (!j.uji) ntTerima_(who, String(q.b || ''), q.d === 'i' ? 'i' : 'a', String(j.t || q.t || isi).substring(0, 2000));
+      ok = true;
+    }
+  } catch (err) { console.error('doPost', tapisRahsia_(err && err.message || err)); }
+  return ContentService.createTextOutput(JSON.stringify({ ok: ok })).setMimeType(ContentService.MimeType.JSON);
 }
 
 // Semua fungsi awam melalui api_ (tangkap ralat) dan write_ (kunci penulisan serentak).
@@ -1400,6 +1416,7 @@ var RPC_ALLOW_ = {};
 [
   'cukaiData cukaiTanda cukaiKumpul laporanTahun dapurLuput dapurTroli',
   'sampahSenarai sampahPulih',
+  'notifData notifKunci notifUji',
   'jalanBuat jalanData jalanEdit jalanItem jalanTambah jalanTanda',
   'addSharedEvent addWishlist akaunSemak backupList backupNow backupRestore bilData billPaid budgetAnalytics budgetSummary',
   'changePin dapurBeli dapurData dapurDelete dapurHad dapurHantar dapurRekod dapurSave dapurSelesai dapurSet deleteSharedEvent',
