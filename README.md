@@ -171,7 +171,7 @@ Bot menyemak mesej setiap minit, jadi jawapan mungkin mengambil masa sehingga se
 
 ### Notifikasi bank
 
-Telefon boleh menghantar notifikasi TNG eWallet, Bank Islam dan Maybank ke Hub Rumah. Bot membaca jumlah, nama dan jenis transaksi, kemudian bertanya dalam sembang peribadi. Tiada apa-apa direkod sehingga anda menekan butang.
+Telefon boleh menghantar notifikasi TNG eWallet, Bank Islam dan Maybank ke Hub Rumah. Bot membaca jumlah, nama dan jenis transaksi. Transaksi yang jelas direkod terus, dan bot menghantar makluman dengan butang **Batal rekod** serta tukar kategori. Bot bertanya dahulu jika teks tidak jelas, jumlah melebihi RM500, transaksi mungkin bil, gaji atau pindahan sendiri, atau rekod yang sama sudah ada. Matikan **Rekod terus tanpa bertanya** jika mahu ditanya setiap kali.
 
 1. Sambung Telegram anda, kemudian tekan **Hidupkan** di bawah **Notifikasi bank** dalam Lagi > Bot Telegram & notifikasi.
 2. Tekan **Uji pautan**. Akses web app mesti **Anyone**.
@@ -182,14 +182,14 @@ Telefon boleh menghantar notifikasi TNG eWallet, Bank Islam dan Maybank ke Hub R
 | iPhone | iOS 27 atau lebih baharu, dengan app Shortcuts |
 | Android | App MacroDroid dengan akses notifikasi |
 
-Tambah nilai TNG dan pindahan antara akaun sendiri ditawarkan sebagai **Pindahan** supaya tidak dikira sebagai belanja. Format mesej setiap bank boleh berubah, jadi semak jumlah sebelum menekan **Rekod**.
+Tambah nilai TNG dan pindahan antara akaun sendiri dikendalikan sebagai **Pindahan** supaya tidak dikira sebagai belanja. Format mesej setiap bank boleh berubah, jadi semak makluman bot dari semasa ke semasa.
 
 ## Keselamatan dan privasi
 
 - Setiap permintaan data disemak di pelayan dengan sesi PIN. Hanya fungsi dalam senarai putih boleh dipanggil.
 - PIN disimpan sebagai hash. Lima PIN salah berturut-turut mengunci log masuk selama 15 minit, dan 15 kali salah dalam sehari menguncinya selama 24 jam. Pemilik dimaklumkan melalui e-mel.
 - Sesi kekal selama 30 hari bagi setiap peranti dan boleh ditamatkan dalam Lagi > PIN & peranti.
-- Pautan notifikasi bank mengandungi kunci rahsia bagi setiap orang. Ia hanya boleh menghantar cadangan rekod dan tidak boleh membaca data. Teks asal notifikasi tidak disimpan, dan mesej TAC atau OTP dibuang.
+- Pautan notifikasi bank mengandungi kunci rahsia bagi setiap orang. Sesiapa yang memilikinya boleh menambah rekod sehingga RM500 setiap satu, tetapi tidak boleh membaca data. Setiap rekod dimaklumkan di Telegram, dan pautan boleh ditukar pada bila-bila masa. Teks asal notifikasi tidak disimpan, dan mesej TAC atau OTP dibuang.
 - Fail yang dimuat naik kekal peribadi dalam Google Drive anda, kecuali folder dokumen yang anda kongsi melalui `DOCS_SHARE_WITH`.
 - Suami dan Isteri boleh melihat semua transaksi masing-masing. App ini tidak menyediakan rekod peribadi antara pasangan.
 - Sesiapa yang mempunyai pautan `/exec` boleh membuka skrin PIN. Kongsi pautan itu dengan keluarga sahaja.

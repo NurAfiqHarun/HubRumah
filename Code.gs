@@ -23,7 +23,7 @@
 
 // Versi fail ini. Mesti sama dengan VERSI_MODUL_ (Modul.gs) dan VERSI_UI (Index.html).
 // "Semak sistem" dalam app akan memberi amaran jika ada fail yang tertinggal versi lama.
-var VERSI_CODE_ = '2026-12-28a';
+var VERSI_CODE_ = '2026-12-28b';
 
 function prop_(k) {
   var v = (PropertiesService.getScriptProperties().getProperty(k) || '').trim();
@@ -81,7 +81,8 @@ function doGet() {
 }
 
 // Satu-satunya titik masuk POST: teks notifikasi bank daripada telefon (lihat NOTIFIKASI BANK dalam Modul.gs).
-// Tanpa kunci rahsia yang sah tiada apa-apa berlaku. Tiada data dipulangkan, dan permintaan ini tidak membuka sesi (AUTH_OK_ kekal false).
+// Tanpa kunci rahsia yang sah tiada apa-apa berlaku. Tiada data dipulangkan. Kunci itu hanya boleh
+// menambah rekod yang jelas dan kecil (lihat ntAuto_), dan orang itu dimaklumkan setiap kali.
 function doPost(e) {
   var ok = false;
   try {

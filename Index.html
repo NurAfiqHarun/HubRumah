@@ -2211,12 +2211,14 @@
       if (!el || !s) return;
       var h = '<div class="lbl" style="margin:16px 0 6px;">Notifikasi bank</div>';
       if (!s.on) {
-        h += '<div class="mod-row" style="margin:0 0 10px;">Telefon anda menghantar notifikasi TNG, Bank Islam dan Maybank ke Hub Rumah. Bot kemudian bertanya sebelum merekodkannya. Notifikasi berkod TAC atau OTP dibuang.</div>' +
+        h += '<div class="mod-row" style="margin:0 0 10px;">Telefon anda menghantar notifikasi TNG, Bank Islam dan Maybank ke Hub Rumah. Transaksi yang jelas direkod terus, dan bot memaklumkan setiap satu dengan butang Batal. Notifikasi berkod TAC atau OTP dibuang.</div>' +
           (s.tg ? '<div class="mod-actions" style="justify-content:flex-start;"><button class="btn btn-add" style="width:auto;" onclick="ntKunci(\'baru\')">Hidupkan</button></div>'
                 : '<div class="mod-row">Sambung Telegram anda dahulu.</div>');
       } else {
         h += '<div class="g" style="background:var(--surface); margin-bottom:12px;">' +
           '<div class="g-row"><div class="g-ic ' + (s.last ? 'ok' : '') + '">🔔</div><div class="g-t"><b>Notifikasi terakhir</b><span>' + (s.last ? esc(s.last.at + ' · ' + s.last.teks) : 'Belum ada yang diterima') + '</span></div></div>' +
+          '<label class="g-row" style="cursor:pointer;"><div class="g-t"><b>Rekod terus tanpa bertanya</b><span>Bot tetap bertanya jika transaksi meragukan atau melebihi RM ' + s.hadAuto + '</span></div>' +
+          '<input type="checkbox" ' + (s.auto ? 'checked' : '') + ' onchange="ntKunci(this.checked ? \'auto\' : \'tanya\')" style="width:22px; height:22px; flex-shrink:0;"></label>' +
           '<label class="g-row"><div class="g-t"><b>Telefon ini</b><span>Setiap telefon ada pautan sendiri</span></div><select onchange="ntFon = this.value; renderNotif();" style="width:auto; max-width:130px;">' +
           [['a', 'Android'], ['i', 'iPhone']].map(function(o) { return '<option value="' + o[0] + '"' + (ntFon === o[0] ? ' selected' : '') + '>' + o[1] + '</option>'; }).join('') + '</select></label>' +
           s.banks.map(function(b) {
@@ -2232,7 +2234,7 @@
               '<li><b>Action</b>: HTTP Request, kaedah <b>POST</b>, dan tampal pautan bank itu.</li><li>Dalam <b>Content Body</b>, pilih jenis <b>text/plain</b>. Tekan butang <b>…</b> dan masukkan tajuk serta teks notifikasi.</li>' +
               '<li>Matikan pengoptimuman bateri untuk MacroDroid supaya ia tidak dihentikan.</li>') +
           '</ol></details>' +
-          '<div class="mod-row">Pautan ini rahsia. Sesiapa yang memilikinya boleh menghantar cadangan palsu, tetapi tidak boleh membaca data anda. Jika terdedah, tukar pautan dan kemas kini telefon.</div>' +
+          '<div class="mod-row">Pautan ini rahsia. Sesiapa yang memilikinya boleh menambah rekod palsu, tetapi tidak boleh membaca data anda. Jika terdedah, tukar pautan dan kemas kini telefon.</div>' +
           '<div class="mod-actions" style="justify-content:flex-start;"><button class="btn btn-edit" id="btnNtUji" onclick="ntUji()">Uji pautan</button><button class="btn btn-edit" onclick="muatNotif()">Semak semula</button>' +
           '<button class="btn btn-edit" onclick="ntKunci(\'baru\', \'Tukar pautan? Pautan lama terus berhenti berfungsi pada semua telefon anda.\')">Tukar pautan</button>' +
           '<button class="btn btn-del" onclick="ntKunci(\'mati\', \'Matikan notifikasi bank anda?\')">Matikan</button></div>';
@@ -2241,7 +2243,7 @@
     }
     function ntKunci(aksi, tanya) {
       if (tanya && !confirm(tanya)) return;
-      rpc('notifKunci', [aksi], function(r) { ntStat = r; renderNotif(); toast(r.on ? 'Pautan sedia untuk disalin' : 'Dimatikan'); });
+      rpc('notifKunci', [aksi], function(r) { ntStat = r; renderNotif(); toast(aksi === 'auto' ? 'Rekod terus dihidupkan' : aksi === 'tanya' ? 'Bot akan sentiasa bertanya' : r.on ? 'Pautan sedia untuk disalin' : 'Dimatikan'); }, null, false, function() { renderNotif(); });
     }
     function ntSalin(b) {
       if (!ntStat.url) return alert('Pautan app tidak dapat dibaca. Buka app melalui pautan /exec dan cuba lagi.');
@@ -4980,7 +4982,7 @@
 
     // ---------- SISTEM & SANDARAN ----------
     // Mesti sama dengan VERSI_CODE_ (Code.gs) dan VERSI_MODUL_ (Modul.gs)
-    var VERSI_UI = '2026-12-28a';
+    var VERSI_UI = '2026-12-28b';
     var bkData = null;
 
     function muatSandaran() {

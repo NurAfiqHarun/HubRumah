@@ -20,7 +20,7 @@
  * Lajur Sheet mengikut susunan medan; menyisip di tengah akan menyebabkan data lama tersalah lajur.
  */
 
-var VERSI_MODUL_ = '2026-12-28a';   // mesti sama dengan VERSI_CODE_ (Code.gs) dan VERSI_UI (Index.html)
+var VERSI_MODUL_ = '2026-12-28b';   // mesti sama dengan VERSI_CODE_ (Code.gs) dan VERSI_UI (Index.html)
 
 var EXP_CATS_ = ['Dapur', 'Anak', 'Bil', 'Kenderaan', 'Rumah', 'Makan Luar', 'Kesihatan', 'Pendidikan', 'Lain-lain'];
 var DAYS_MY_ = ['Isnin', 'Selasa', 'Rabu', 'Khamis', 'Jumaat', 'Sabtu', 'Ahad'];
@@ -6936,10 +6936,10 @@ function tgCallback_(q) {
 // NOTIFIKASI BANK -> BELANJA
 // ==========================================
 // Telefon (MacroDroid di Android, Shortcuts di iPhone) menghantar teks notifikasi bank ke doPost (Code.gs) bersama
-// kunci rahsia pemiliknya. Pautan itu hanya boleh MENCADANGKAN rekod: tiada data dipulangkan, dan tiada apa-apa masuk ke
-// Belanja sehingga orang itu menekan butang dalam sembang Telegram peribadinya.
+// kunci rahsia pemiliknya. Tiada data dipulangkan. Notifikasi yang jelas direkod terus dan dimaklumkan di Telegram dengan
+// butang Batal; yang meragukan (lihat ntRagu_) hanya direkod selepas orang itu menekan butang dalam sembang peribadinya.
 // Teks asal tidak disimpan. Mesej TAC/OTP dan promosi dibuang sebelum apa-apa disimpan.
-// Script Properties (automatik): NOTIF_KEY_SUAMI / NOTIF_KEY_ISTERI, NOTIF_LAST_<siapa>, NOTIF_TUNGGU.
+// Script Properties (automatik): NOTIF_KEY_SUAMI / NOTIF_KEY_ISTERI, NOTIF_LAST_<siapa>, NOTIF_TUNGGU, NOTIF_TANYA_<siapa> ('1' = sentiasa tanya).
 var NT_CFG_ = { name: 'Notifikasi_Bank', headers: ['ID', 'Masa', 'Oleh', 'Bank', 'Jenis', 'Jumlah', 'Nama', 'Kategori', 'Status', 'Akaun', 'Ke_Akaun', 'ID_Transaksi', 'Peranti', 'Cap', 'Pasangan'],
   numeric: [6], numFmt: { 6: '0.00' }, dateCols: [], prefix: 'nt_' };
 var NT_BANK_ = {
@@ -6948,6 +6948,7 @@ var NT_BANK_ = {
   maybank: { n: 'Maybank', re: /maybank|\bmae\b|\bm2u\b/i }
 };
 var NT_HAD_JAM_ = 60;   // had notifikasi sejam bagi setiap orang
+var NT_HAD_AUTO_ = 500; // RM. Jumlah lebih besar sentiasa ditanya, termasuk jika pautan rahsia terdedah
 
 var NT_KOD_RE_ = /(?:\b(?:tac|otp|pac|cvv|pin)\b|one[- ]?time (?:password|pin|code)|passcode|verification code|security code|kod (?:pengesahan|keselamatan))/i;
 var NT_KELUAR_RE_ = /\b(?:paid|pay(?:ment)?|spent|purchased?|debited|deducted|charged|withdrawn?|withdrawal|transferred|transfer|sent|dibayar|bayaran|pembayaran|belian|pembelian|didebit(?:kan)?|ditolak|dipindahkan|pindahan|pemindahan|dihantar|pengeluaran|dikeluarkan|dibelanjakan)\b/i;
@@ -6993,7 +6994,7 @@ function ntHurai_(text, bank) {
   else if (/\batm\b|cash withdrawal|pengeluaran tunai/i.test(t)) jenis = 'tunai';
   else if (masuk && !/\b(?:received by|diterima oleh)\b/i.test(t)) jenis = 'masuk';
   else if (keluar) jenis = 'belanja';
-  return { jenis: jenis, jumlah: jumlah, nama: ntNama_(t, jenis), kredit: /credit card|kad kredit/i.test(t) };
+  return { jenis: jenis, jumlah: jumlah, nama: ntNama_(t, jenis), pasti: jadi || /\b(?:debited|credited|received|charged|didebitkan|dikreditkan|diterima|menerima)\b/i.test(t), kredit: /credit card|kad kredit/i.test(t) };
 }
 
 // Nama kedai atau pengirim: perkataan selepas "to / at / kepada / di", atau "from / daripada" bagi duit masuk
@@ -7065,15 +7066,17 @@ function ntTerima_(who, bank, peranti, text) {
   // Bank lain membayar TNG: itu tambah nilai, bukan belanja
   if (h.jenis === 'belanja' && bank !== 'tng' && NT_BANK_.tng.re.test(h.nama)) { o.jenis = 'reload'; o.ke = ntAkaun_(who, 'tng'); }
 
-  var ulang = withLock_(20000, function () {
+  var kembar = false, ulang = withLock_(20000, function () {
     var rows = readRows_(NT_CFG_).slice(-40).map(ntObj_).filter(function (x) { return x.who === who && x.jumlah === o.jumlah && ntUmurSaat_(x) < 900; });
     // Notifikasi sama daripada telefon kedua, atau dihantar dua kali oleh telefon yang sama
     if (rows.some(function (x) { return x.bank === bank && x.peranti !== peranti && x.jenis === o.jenis && !rows.some(function (y) { return y.id !== x.id && y.bank === bank && y.peranti === peranti && y.jenis === o.jenis; }) ||
                                         x.cap === cap && x.peranti === peranti && ntUmurSaat_(x) < 20; })) return true;
+    kembar = rows.some(function (x) { return x.bank === bank && x.jenis === o.jenis && x.nama === o.nama; });
     // Keluar dari satu akaun dan masuk ke akaun lain dalam masa 15 minit: mungkin pindahan sendiri
     var arah = function (x) { return x.jenis === 'masuk' || x.jenis === 'reload' && x.bank === 'tng' ? 1 : x.jenis === 'tanya' || x.jenis === 'tunai' ? 0 : -1; };
     var p = rows.filter(function (x) { return x.bank !== bank && !x.pasangan && x.status !== 'gabung' && x.status !== 'abai' && x.jenis !== 'tunai' && arah(x) * arah(o) === -1; }).pop();
-    if (p) {
+    if (p && p.txn && p.jenis === 'reload' && o.jenis === 'reload' && p.ke === akaun) o.status = 'gabung';   // sebelah lagi sudah direkod sebagai pindahan
+    else if (p) {
       o.pasangan = p.id;
       var dari = arah(o) === 1 ? p : o, ke = arah(o) === 1 ? o : p;
       o.akaun = dari.akaun; o.ke = ke === o ? akaun : (ke.jenis === 'reload' ? ke.ke : ke.akaun);
@@ -7084,8 +7087,61 @@ function ntTerima_(who, bank, peranti, text) {
     return false;
   });
   if (ulang) { ntCatat_(who, label + ' RM ' + o.jumlah.toFixed(2) + ': sama dengan notifikasi sebelumnya, tidak ditanya lagi'); return; }
-  ntCatat_(who, label + ' RM ' + o.jumlah.toFixed(2) + ': diterima');
+  var rm = label + ' RM ' + o.jumlah.toFixed(2);
+  if (o.status === 'gabung') { ntCatat_(who, rm + ': sebahagian daripada pindahan yang sudah direkod'); return; }
+  o.sebab = prop_('NOTIF_TANYA_' + who.toUpperCase()) === '1' ? 'tetapan' : !h.pasti ? 'Teks kurang jelas' : kembar ? 'Sama seperti transaksi beberapa minit lepas' : ntRagu_(o);
+  if (!o.sebab && ntAuto_(o)) { ntCatat_(who, rm + ': direkod terus'); return; }
+  ntCatat_(who, rm + ': ditanya di Telegram');
   if (!ntHantar_(o)) props_().setProperty('NOTIF_TUNGGU', '1');
+}
+
+// Sebab untuk bertanya dahulu, atau '' jika cukup jelas untuk direkod terus
+function ntRagu_(o) {
+  if (!prop_('TG_CHAT_' + o.who.toUpperCase())) return 'Telegram belum disambung';
+  if (o.jumlah > NT_HAD_AUTO_) return 'Jumlah melebihi RM ' + NT_HAD_AUTO_;
+  if (o.pasangan) {   // TNG sudah memaklumkan tambah nilai, kemudian bank memaklumkan bayaran kepada TNG (atau sebaliknya)
+    var p = ntCari_(o.pasangan);
+    return p && p.jenis === 'reload' && o.jenis === 'reload' && ntBolehPindah_(o) ? '' : 'Mungkin pindahan antara akaun sendiri';
+  }
+  if (o.jenis === 'reload' || o.jenis === 'tunai') return !ntBolehPindah_(o) ? 'Akaun tidak lengkap' : ntSama_(o) ? 'Sudah ada rekod yang sama' : '';
+  if (o.jenis !== 'belanja' && o.jenis !== 'masuk') return 'Jenis transaksi tidak jelas';
+  if (!o.akaun) return 'Tiada akaun yang sepadan dengan bank ini';
+  if (!o.nama) return 'Nama tidak dapat dibaca';
+  if (ntSama_(o)) return 'Sudah ada rekod yang sama';
+  if (o.jenis === 'masuk') return modRows_('sumberGaji').some(function (g) { return g.active !== 'Tidak' && r2_(g.amount) === o.jumlah; }) ? 'Mungkin gaji yang direkod automatik' : '';
+  var b = ntBil_(o);
+  return b ? 'Mungkin ' + b + '. Jika ya, tanda dibayar dalam app dan tekan Abaikan di sini' : '';
+}
+// Bil atau ansuran yang ditanda dibayar dalam app juga mencipta belanja: jangan rekod dua kali
+function ntBil_(o) {
+  var n = o.nama.toLowerCase(), kena = function (tajuk, amt) {
+    var t = String(tajuk || '').toLowerCase().trim();
+    return Number(amt) > 0 && r2_(amt) === o.jumlah || t.length >= 3 && (' ' + n + ' ').indexOf(' ' + t + ' ') > -1 || n.length >= 3 && (' ' + t + ' ').indexOf(' ' + n + ' ') > -1;
+  };
+  var b = modRows_('bil').filter(function (x) { return x.active !== 'Dihentikan' && kena(x.title, x.amount); })[0];
+  if (b) return 'bil ' + b.title;
+  var h = modRows_('hutang').filter(function (x) { return x.balance !== 0 && kena(x.title, x.monthly); })[0];
+  return h ? 'ansuran ' + h.title : '';
+}
+// Rekod yang dibuat dengan cara lain (sendiri, resit, bil, auto-debit, gaji). Rekod daripada notifikasi lain tidak dikira.
+function ntSama_(o) {
+  var hari = o.masa.substring(0, 10), dari = addDays_(hari, -2), pindah = o.pasangan || o.jenis === 'reload' || o.jenis === 'tunai';
+  var ty = o.jenis === 'masuk' ? 'Pendapatan' : pindah ? 'Pindahan' : 'Perbelanjaan';
+  return modRows_('belanja').filter(function (t) { return !/^nt\d/.test(t.tel || '') && txType_(t) === ty && r2_(t.amount) === o.jumlah && t.date >= dari && t.date <= hari && (!t.who || t.who === o.who); }).pop() || null;
+}
+// Rekod terus, kemudian maklumkan dengan butang Batal / tukar kategori. false = tidak direkod, tanya seperti biasa
+function ntAuto_(o) {
+  var pindah = o.pasangan || o.jenis === 'reload' || o.jenis === 'tunai', h = null;
+  AUTH_OK_ = true; CURRENT_WHO_ = o.who;
+  try { h = ntButang_((pindah ? 'np:' : o.jenis === 'masuk' ? 'nm:' : 'nb:') + o.id, o.who); }
+  catch (e) { console.error('ntAuto', tapisRahsia_(e && e.message || e)); }
+  finally { AUTH_OK_ = false; CURRENT_WHO_ = ''; }
+  var x = ntCari_(o.id);
+  if (!x || x.status !== 'direkod') return false;
+  var ok = false;
+  try { ok = !!(h && h.view) && tgSend_(prop_('TG_CHAT_' + o.who.toUpperCase()), '🔔 Direkod terus\n' + h.view.text, h.view.kb).ok; } catch (e2) {}
+  if (!ok) { withLock_(10000, function () { x.status = 'maklum'; ntTulis_(x); }); props_().setProperty('NOTIF_TUNGGU', '1'); }
+  return true;
 }
 
 function ntNamaAkaun_(id) { return id ? (modFindObj_('akaun', id) || {}).name || '' : ''; }
@@ -7115,10 +7171,9 @@ function ntPaparan_(o) {
     else kb.push([b('Belanja', 'nb'), b('Duit masuk', 'nm')], [b('Abaikan', 'nx')]);
   }
   // Mungkin sudah direkod sendiri, melalui resit, auto-debit atau gaji automatik
-  var hari = o.masa.substring(0, 10), dari = addDays_(hari, -2);
-  var ty = o.jenis === 'masuk' ? 'Pendapatan' : pindah ? 'Pindahan' : 'Perbelanjaan', pasTxn = o.pasangan ? (ntCari_(o.pasangan) || {}).txn : '';
-  var sama = modRows_('belanja').filter(function (t) { return t.id !== pasTxn && txType_(t) === ty && r2_(t.amount) === o.jumlah && t.date >= dari && t.date <= hari && (!t.who || t.who === o.who); }).pop();
+  var sama = ntSama_(o);
   if (sama) L.push('⚠️ Sudah ada rekod RM ' + o.jumlah.toFixed(2) + ' pada ' + fmt_(parseDateKey_(sama.date), 'dd/MM') + ': ' + (sama.note || sama.category) + '. Tekan Abaikan jika sama.');
+  else if (o.sebab && o.sebab !== 'tetapan' && o.sebab !== 'Akaun tidak lengkap') L.push('Ditanya kerana: ' + o.sebab + '.');
   return { text: L.join('\n'), kb: kb };
 }
 function ntSumber_(o) {
@@ -7142,7 +7197,14 @@ function ntTick_() {
   props_().deleteProperty('NOTIF_TUNGGU');
   var gagal = false;
   readRows_(NT_CFG_).slice(-60).map(ntObj_).forEach(function (o) {
-    if (o.status !== 'hantar' || ntUmurSaat_(o) > 3 * 86400) return;
+    if (ntUmurSaat_(o) > 3 * 86400) return;
+    if (o.status === 'maklum') {   // sudah direkod tetapi makluman gagal dihantar
+      var t = modFindObj_('belanja', o.txn), r = { ok: true };
+      if (t) { try { r = tgSend_(prop_('TG_CHAT_' + o.who.toUpperCase()), '🔔 Direkod terus\n✅ RM ' + o.jumlah.toFixed(2) + ' · ' + t.category + ' · ' + (t.note || ''), txType_(t) === 'Perbelanjaan' ? tgKatButtons_(t.id, t.category) : [[{ text: '🗑️ Batal rekod', callback_data: 'bx:' + t.id }]]); } catch (e) { r = { ok: false }; } }
+      if (r.ok) withLock_(10000, function () { o.status = 'direkod'; ntTulis_(o); }); else gagal = true;
+      return;
+    }
+    if (o.status !== 'hantar') return;
     if (ntUmurSaat_(o) < 90 || !ntHantar_(o)) gagal = true;
   });
   if (gagal) props_().setProperty('NOTIF_TUNGGU', '1');
@@ -7154,7 +7216,7 @@ function ntButang_(d, who) {
   var hasil = withLock_(20000, function () {
     var o = ntCari_(p[1]);
     if (!o || o.who !== who) return { note: 'Tidak dijumpai', view: { text: 'Notifikasi ini sudah tiada.', kb: [] } };
-    if (o.status === 'direkod') return { note: 'Sudah direkod' };
+    if (o.status === 'direkod' || o.status === 'maklum') return { note: 'Sudah direkod' };
     if (o.status === 'gabung') return { note: 'Sudah direkod sebagai pindahan', view: { text: '↔️ RM ' + o.jumlah.toFixed(2) + ' sudah direkod sebagai pindahan.', kb: [] } };
     if (o.status === 'abai') return { note: 'Sudah diabaikan' };
     if (aksi === 'nx') { o.status = 'abai'; ntTulis_(o); return { note: 'Diabaikan', view: { text: 'Diabaikan: RM ' + o.jumlah.toFixed(2) + (o.nama ? ' · ' + o.nama : ''), kb: [] } }; }
@@ -7199,17 +7261,19 @@ function ntUrl_() {
 }
 function ntData_() {
   var w = CURRENT_WHO_, k = prop_(ntKunciNama_(w)), u = ntUrl_(), last = String(prop_('NOTIF_LAST_' + w.toUpperCase())).split('|');
-  return { success: true, on: !!k, tg: !!prop_('TG_CHAT_' + w.toUpperCase()), url: k && u ? u + '?k=' + k : '',
+  return { success: true, on: !!k, auto: prop_('NOTIF_TANYA_' + w.toUpperCase()) !== '1', hadAuto: NT_HAD_AUTO_, tg: !!prop_('TG_CHAT_' + w.toUpperCase()), url: k && u ? u + '?k=' + k : '',
            banks: Object.keys(NT_BANK_).map(function (b) { return { k: b, n: NT_BANK_[b].n, akaun: ntNamaAkaun_(ntAkaun_(w, b)) }; }),
            last: last.length > 1 ? { at: last[0], teks: last.slice(1).join('|') } : null };
 }
 function notifData() { return api_(ntData_); }
-// aksi: 'baru' (hidupkan, atau ganti pautan lama) | 'mati'
+// aksi: 'baru' (hidupkan, atau ganti pautan lama) | 'mati' | 'auto' (rekod terus) | 'tanya' (sentiasa tanya)
 function notifKunci(aksi) {
   return api_(function () {
     if (PIN_WHO_.indexOf(CURRENT_WHO_) < 0) throw new Error('Sila log masuk dahulu.');
     var nk = ntKunciNama_(CURRENT_WHO_);
-    if (aksi === 'mati') props_().deleteProperty(nk);
+    if (aksi === 'auto') props_().deleteProperty('NOTIF_TANYA_' + CURRENT_WHO_.toUpperCase());
+    else if (aksi === 'tanya') props_().setProperty('NOTIF_TANYA_' + CURRENT_WHO_.toUpperCase(), '1');
+    else if (aksi === 'mati') props_().deleteProperty(nk);
     else if (aksi === 'baru') {
       if (!prop_('TG_CHAT_' + CURRENT_WHO_.toUpperCase())) throw new Error('Sambung Telegram anda dahulu.');
       props_().setProperty(nk, sha_(Utilities.getUuid() + Utilities.getUuid() + pinSalt_()).toLowerCase().replace(/[^a-f0-9]/g, '').substring(0, 48));
