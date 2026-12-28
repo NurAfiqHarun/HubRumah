@@ -2228,9 +2228,9 @@
         h += '<details><summary class="mod-row" style="cursor:pointer; font-weight:600; color:var(--ink-2);">Cara pasang di ' + (ntFon === 'i' ? 'iPhone' : 'Android') + '</summary><ol class="install-steps">' +
           (ntFon === 'i'
             ? '<li>Perlu iOS 27. Buka <b>Shortcuts</b>, tekan <b>+</b>, kemudian <b>Edit</b>. Buat satu shortcut untuk setiap bank.</li><li>Tekan <b>Automation &gt; Notification</b> dan pilih app bank itu.</li>' +
-              '<li>Tekan anak panah di sebelah pencetus. Hidupkan <b>Automation</b> dan matikan <b>Confirm Before Run</b>.</li><li>Tambah tindakan <b>Get Contents of URL</b> dan tampal pautan bank itu.</li>' +
-              '<li>Tukar Method kepada <b>POST</b> dan Request Body kepada <b>JSON</b>. Tambah medan Text: kunci <b>t</b>, nilai <b>Notification &gt; Body</b>.</li>' +
-              '<li>Tekan <b>ⓘ &gt; Privacy</b> dan hidupkan <b>Allow Running When Locked</b>.</li><li>Pratonton notifikasi mesti hidup, dan app bank tidak boleh dikunci dengan Require Face ID iPhone.</li>'
+              '<li>Tekan anak panah di sebelah pencetus. Hidupkan <b>Automation</b> dan matikan <b>Confirm Before Run</b>.</li><li>Tambah tindakan <b>Text</b> yang mengandungi <b>Notification &gt; Title</b>, <b>Notification &gt; Body</b> dan <b>Notification</b>.</li><li>Di bawahnya, tambah <b>Get Contents of URL</b> dan tampal pautan bank itu.</li>' +
+              '<li>Tukar Method kepada <b>POST</b> dan Request Body kepada <b>JSON</b>. Tambah medan Text: kunci <b>t</b>, nilai ialah hasil tindakan <b>Text</b> tadi.</li>' +
+              '<li>Tekan <b>ⓘ &gt; Privacy</b> dan hidupkan <b>Allow Running When Locked</b>.</li><li>Dalam Settings &gt; Notifications, tetapkan <b>Show Previews</b> app bank kepada <b>Always</b>. Selain itu, app bank tidak boleh dikunci dengan Require Face ID iPhone.</li>'
             : '<li>Pasang <b>MacroDroid</b> dan benarkan akses notifikasi. Buat satu makro untuk setiap bank.</li><li><b>Trigger</b>: Notification &gt; Notification Received, pilih app bank itu sahaja.</li>' +
               '<li><b>Action</b>: HTTP Request, kaedah <b>POST</b>, dan tampal pautan bank itu.</li><li>Dalam <b>Content Body</b>, pilih jenis <b>text/plain</b>. Tekan butang <b>…</b> dan masukkan tajuk serta teks notifikasi.</li>' +
               '<li>Matikan pengoptimuman bateri untuk MacroDroid supaya ia tidak dihentikan.</li>') +
