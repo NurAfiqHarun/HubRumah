@@ -2222,7 +2222,7 @@
           '<label class="g-row"><div class="g-t"><b>Telefon ini</b><span>Setiap telefon ada pautan sendiri</span></div><select onchange="ntFon = this.value; renderNotif();" style="width:auto; max-width:130px;">' +
           [['a', 'Android'], ['i', 'iPhone']].map(function(o) { return '<option value="' + o[0] + '"' + (ntFon === o[0] ? ' selected' : '') + '>' + o[1] + '</option>'; }).join('') + '</select></label>' +
           s.banks.map(function(b) {
-            return '<div class="g-row"><div class="g-t"><b>' + esc(b.n) + '</b><span>' + (b.akaun ? 'Akaun: ' + esc(b.akaun) : 'Tiada akaun sepadan. Akaun lalai digunakan.') + '</span></div>' +
+            return '<div class="g-row"><div class="g-t"><b>' + esc(b.n) + '</b><span>' + (b.akaun ? 'Akaun: ' + esc(b.akaun) : 'Tiada akaun sepadan, jadi bot sentiasa bertanya. Tambah dalam Bajet &gt; Akaun.') + '</span></div>' +
               '<button class="btn btn-edit" data-b="' + esc(b.k) + '" onclick="ntSalin(this.dataset.b)">Salin pautan</button></div>';
           }).join('') + '</div>';
         h += '<details><summary class="mod-row" style="cursor:pointer; font-weight:600; color:var(--ink-2);">Cara pasang di ' + (ntFon === 'i' ? 'iPhone' : 'Android') + '</summary><ol class="install-steps">' +
@@ -4983,7 +4983,7 @@
 
     // ---------- SISTEM & SANDARAN ----------
     // Mesti sama dengan VERSI_CODE_ (Code.gs) dan VERSI_MODUL_ (Modul.gs)
-    var VERSI_UI = '2026-12-28b';
+    var VERSI_UI = '2026-12-28c';
     var bkData = null;
 
     function muatSandaran() {

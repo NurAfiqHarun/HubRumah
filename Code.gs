@@ -23,7 +23,7 @@
 
 // Versi fail ini. Mesti sama dengan VERSI_MODUL_ (Modul.gs) dan VERSI_UI (Index.html).
 // "Semak sistem" dalam app akan memberi amaran jika ada fail yang tertinggal versi lama.
-var VERSI_CODE_ = '2026-12-28b';
+var VERSI_CODE_ = '2026-12-28c';
 
 function prop_(k) {
   var v = (PropertiesService.getScriptProperties().getProperty(k) || '').trim();
@@ -90,7 +90,10 @@ function doPost(e) {
     var who = ntSiapa_(q.k);
     if (who && isi.length <= 8000) {
       if (/^\s*\{/.test(isi)) { try { j = JSON.parse(isi) || {}; } catch (e1) { j = {}; } }
-      if (!j.uji) ntTerima_(who, String(q.b || ''), q.d === 'i' ? 'i' : 'a', String(j.t || q.t || isi).substring(0, 2000));
+      // Medan "t" dijangka, tetapi terima juga teks di bawah nama medan lain (cth. Key dalam Shortcuts tertinggal kosong)
+      var json = /^\s*\{/.test(isi), teks = json ? String(j.t || '') : String(q.t || isi);
+      if (json && !/\d/.test(teks)) teks = Object.keys(j).map(function (k) { return typeof j[k] === 'string' ? j[k] : ''; }).join(' ');
+      if (!j.uji) ntTerima_(who, String(q.b || ''), String(q.d || '').charAt(0) === 'i' ? 'i' : 'a', teks.substring(0, 2000));
       ok = true;
     }
   } catch (err) { console.error('doPost', tapisRahsia_(err && err.message || err)); }

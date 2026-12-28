@@ -182,14 +182,14 @@ Telefon boleh menghantar notifikasi TNG eWallet, Bank Islam dan Maybank ke Hub R
 | iPhone | iOS 27 atau lebih baharu, dengan app Shortcuts |
 | Android | App MacroDroid dengan akses notifikasi |
 
-Tambah nilai TNG dan pindahan antara akaun sendiri dikendalikan sebagai **Pindahan** supaya tidak dikira sebagai belanja. Format mesej setiap bank boleh berubah, jadi semak makluman bot dari semasa ke semasa.
+Tambah nilai TNG dan pindahan antara akaun sendiri dikendalikan sebagai **Pindahan** supaya tidak dikira sebagai belanja. Bagi pindahan ke akaun sendiri, bot bertanya akaun destinasi sekali dan mengingati pilihan itu. Format mesej setiap bank boleh berubah, jadi semak makluman bot dari semasa ke semasa.
 
 ## Keselamatan dan privasi
 
 - Setiap permintaan data disemak di pelayan dengan sesi PIN. Hanya fungsi dalam senarai putih boleh dipanggil.
 - PIN disimpan sebagai hash. Lima PIN salah berturut-turut mengunci log masuk selama 15 minit, dan 15 kali salah dalam sehari menguncinya selama 24 jam. Pemilik dimaklumkan melalui e-mel.
 - Sesi kekal selama 30 hari bagi setiap peranti dan boleh ditamatkan dalam Lagi > PIN & peranti.
-- Pautan notifikasi bank mengandungi kunci rahsia bagi setiap orang. Sesiapa yang memilikinya boleh menambah rekod sehingga RM500 setiap satu, tetapi tidak boleh membaca data. Setiap rekod dimaklumkan di Telegram, dan pautan boleh ditukar pada bila-bila masa. Teks asal notifikasi tidak disimpan, dan mesej TAC atau OTP dibuang.
+- Pautan notifikasi bank mengandungi kunci rahsia bagi setiap orang. Sesiapa yang memilikinya boleh menambah rekod sehingga RM500 setiap satu, tetapi tidak boleh membaca data. Setiap rekod dimaklumkan di Telegram, dan pautan boleh ditukar pada bila-bila masa. Teks penuh notifikasi tidak disimpan, dan mesej TAC atau OTP dibuang. Jika jumlah RM tidak dijumpai, permulaan teks terakhir dipaparkan dalam app dengan nombor ditutup.
 - Fail yang dimuat naik kekal peribadi dalam Google Drive anda, kecuali folder dokumen yang anda kongsi melalui `DOCS_SHARE_WITH`.
 - Suami dan Isteri boleh melihat semua transaksi masing-masing. App ini tidak menyediakan rekod peribadi antara pasangan.
 - Sesiapa yang mempunyai pautan `/exec` boleh membuka skrin PIN. Kongsi pautan itu dengan keluarga sahaja.
