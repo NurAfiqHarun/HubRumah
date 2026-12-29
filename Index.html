@@ -1932,7 +1932,7 @@
     function untukMod(k, fn) { var asal = rpcMod; rpcMod = k; try { return fn(); } finally { rpcMod = asal; } }
     function modKira(k, n) { modSibuk[k] = Math.max(0, (modSibuk[k] || 0) + n); setTimeout(modJalur, 0); }
     function modJalur() { var el = document.getElementById('modSegar'); if (el) el.classList.toggle('on', !!modSibuk[currentMod] && !document.querySelector('#modBody .rangka')); }
-    function rpc(name, args, onOk, onDone, quiet, onFail) {
+    function rpc(name, args, onOk, onDone, quiet, onFail, ulang) {
       if (!HAS_GAS) {
         if (onDone) onDone();
         if (onFail) onFail();
@@ -1963,8 +1963,23 @@
       };
 
       var rk = ridKunci(name, args);
+      var hk = halKunci(name, args), hn = ++halNo, tulis = !hk && RPC_TULIS.test(name), sesi = SESI.token;
+      if (tulis) tulisNo++;
+      var tn = tulisNo;
       var runner = google.script.run
         .withSuccessHandler(function(res) {
+          if (tulis) tulisNo++;
+          if (hk && res && res.success && sesi === SESI.token) {
+            // Rekod diubah semasa bacaan ini berjalan: jawapannya mungkin data sebelum perubahan. Baca sekali lagi.
+            if (tn !== tulisNo && (ulang || 0) < 2) {
+              if (slowTimer) clearTimeout(slowTimer);
+              finished = true;
+              dalamSenyap(senyap, function() { untukMod(untuk, function() { rpc(name, args, onOk, onDone, quiet, onFail, (ulang || 0) + 1); }); });
+              if (untuk) modKira(untuk, -1);
+              return;
+            }
+            halTiba(hk, hn, res, args);
+          }
           if (res && !res.sibuk) ridBuang(rk);   // jawapan muktamad diterima
           if (!(res && res.konflik)) finish();
           if (res && res.auth) { if (onFail) { try { onFail(); } catch (eA) {} } tunjukPin(); return; }   // sesi tamat -> skrin PIN
@@ -1986,6 +2001,7 @@
           if (res.sampah && !quiet) toastUndo('🗑️ Dipadam', [['Batal', function() { sampahPulih(res.sampah); }]]);
         })
         .withFailureHandler(function(err) {
+          if (tulis) tulisNo++;
           fail("Ralat sambungan: " + (err && err.message ? err.message : err), true);
         });
 
@@ -2003,6 +2019,81 @@
       } catch (eRun) {
         fail("Ralat memanggil pelayan: " + eRun.message);
       }
+    }
+
+    // ---------- DATA HALAMAN: salinan dalam telefon + satu panggilan untuk semua halaman ----------
+    // Panggilan ke pelayan Google mengambil sekurang-kurangnya sesaat dua, jadi setiap halaman dipaparkan daripada
+    // salinan terakhir dalam telefon, kemudian dikemas kini. Selepas app dibuka, pukalData mengambil data semua halaman
+    // dalam satu panggilan di latar. Salinan memakai awalan 'hub_hi_', yang dibuang semasa log keluar dan pemulihan sandaran.
+    var halNo = 0, halAkhir = {}, halMasa = {}, tulisNo = 0;
+    var RPC_TULIS = /^(add|update|delete|toggle|mod(Save|Delete|Done)|dapur(Set|Save|Delete|Beli|Luput|Troli|Selesai|Had)|lauk(Status|Guna)|resepi(Fav|Masak)|recipeTo|importRecipe|foto(Simpan)|rd(Simpan|Duplikat|Padam|Profil|Foto)|rm(Siap|Rosak|Templat|Foto$)|kereta(Km$|Foto$|Perbaharui)|kenderaanTemplat|periodicDone|dok(Fail|Perbaharui)|wl(Beli|Batal|Tabung)|jalan(Buat|Edit|Item|Tambah|Tanda)|vaksin|temujanji|rawatan|takwimSave|sekolahSelesai|cukaiTanda|tugas|txnSave|billPaid|hutangPaid|kadBayar|tabung(Simpan|Keluar)|saveReceipt|sampahPulih|migrate)/;
+    // t: guna data. ada: data sudah dalam ingatan. p: turut diambil oleh pukalData.
+    var HAL = {
+      fetchEvents: { t: function(r, a) { if (a && a[1]) terapJadual(r, { start: a[1], end: a[2] }); } },
+      dapurData: { t: function(r) { terapDapur(r); } },
+      tarikhList: { t: function(r) { (r.items || []).forEach(function(x) { x.days = hariKe(x.date); }); terapTarikh(r.items); } },
+      sekolahData: { p: 1, ada: function() { return SK; }, t: function(r) { terapSekolah(r); } },
+      'modList tumbesaran': { p: 1, ada: function() { return modData.tumbesaran; }, t: function(r) { modData.tumbesaran = r.rows || []; } },
+      kesihatanData: { p: 1, ada: function() { return KS; }, t: function(r) { terapSihat(r); } },
+      kenderaanData: { p: 1, ada: function() { return KD; }, t: function(r) { terapKenderaan(r); } },
+      rmData: { p: 1, ada: function() { return RM; }, t: function(r) { terapSelenggara(r); } },
+      rdData: { p: 1, ada: function() { return RD; }, t: function(r) { RD = r; } },
+      dokData: { p: 1, ada: function() { return DOK; }, t: function(r) { terapDokumen(r); } },
+      wlData: { p: 1, ada: function() { return WL; }, t: function(r) { terapWishlist(r); } },
+      jalanData: { p: 1, ada: function() { return JL; }, t: function(r) { terapJalan(r); } },
+      cukaiData: { p: 1, ada: function() { return CUKAI; }, t: function(r) { if (r.year === tahunKini() && (!ckTahun || ckTahun === r.year)) terapCukai(r); } },
+      laporanTahun: { p: 1, ada: function() { return TAHUNAN; }, t: function(r) { if (r.year === tahunKini() && (!thPilih || thPilih === r.year)) terapTahunan(r); } },
+      fetchLog: { p: 1, ada: function() { return modData.log; }, t: function(r) { modData.log = r.rows; } },
+      resepiData: { p: 1, ada: function() { return RES; }, t: function(r) { terapResepi(r); } },
+      laukData: { p: 1, ada: function() { return LA; }, t: function(r) { if (r.rows) LA = r; } },
+      dapurRekod: { p: 1, ada: function() { return DKR; }, t: function(r) { DKR = r; } }
+    };
+    function tahunKini() { return Number(getTodayKey().substring(0, 4)); }
+    // Kunci salinan bagi satu panggilan; '' = bukan data halaman (cth. laporan tahun lain)
+    function halKunci(name, args) {
+      var a = args || [];
+      if (name === 'modList') return a[0] === 'tumbesaran' && !a[1] ? 'modList tumbesaran' : '';
+      if ((name === 'cukaiData' || name === 'laporanTahun') && Number(a[0]) !== tahunKini()) return '';
+      return Object.prototype.hasOwnProperty.call(HAL, name) ? name : '';
+    }
+    function halStor(k) { return 'hub_hi_h_' + (ACTOR || 'x') + '_' + k; }
+    function halTiba(k, no, r, args) {   // jawapan baharu daripada pelayan
+      halAkhir[k] = Math.max(halAkhir[k] || 0, no); halMasa[k] = Date.now();
+      try {
+        var t = JSON.stringify({ d: getTodayKey(), v: VERSI_UI, a: k === 'fetchEvents' ? args : null, r: r });
+        if (t.length < 400000) localStorage.setItem(halStor(k), t); else localStorage.removeItem(halStor(k));   // tinggalkan ruang untuk rekod luar talian
+      } catch (e) { try { localStorage.removeItem(halStor(k)); } catch (e2) {} }
+    }
+    function halDariCache() {
+      Object.keys(HAL).forEach(function(k) {
+        if (halAkhir[k]) return;
+        try {
+          var c = JSON.parse(localStorage.getItem(halStor(k)) || 'null');
+          if (!c || !c.r || c.v !== VERSI_UI || hariKe(c.d) < -14 || hariKe(c.d) > 0) return;
+          if (HAL[k].ada && HAL[k].ada()) return;
+          if (c.r.today) c.r.today = getTodayKey();
+          c.r._salinan = true;
+          HAL[k].t(c.r, c.a);
+        } catch (e) { console.error('salinan', k, e); }
+      });
+    }
+    // Semua halaman dalam satu panggilan. Data yang lebih baharu atau rekod yang baru diubah tidak ditimpa.
+    function muatPukal() {
+      var no = ++halNo, tn = tulisNo, sesi = SESI.token, y = tahunKini();
+      var minta = Object.keys(HAL).filter(function(k) { return HAL[k].p; }).map(function(k) {
+        var n = k.split(' '); return [n[0], n[1] ? [n[1]] : (n[0] === 'cukaiData' || n[0] === 'laporanTahun') ? [y] : []]; });
+      rpc('pukalData', [minta], function(r) {
+        if (sesi !== SESI.token) return;
+        (r.data || []).forEach(function(x) {
+          var k = halKunci(x.n, x.a), h = HAL[k];
+          if (!h || !x.r || (halAkhir[k] || 0) > no || (tn !== tulisNo && h.ada())) return;
+          if (k === 'rdData' && RD && rdSah) return;   // borang diari sedang digunakan
+          try { halTiba(k, no, x.r); h.t(x.r); } catch (e) { console.error('pukal', k, e); }
+        });
+        var rangka = document.querySelector('#modBody .rangka');
+        if (rangka && document.getElementById('tab-modul').classList.contains('active') && modSedia(currentMod)) renderModul();
+        if (document.getElementById('tab-dapur').classList.contains('active') && dkSub !== 'beli' && !segarSibuk()) renderDapur();
+      }, null, 'senyap');
     }
 
     // ---------- PERMULAAN ----------
@@ -2408,12 +2499,14 @@
         if (pending <= 0) { btn.disabled = false; btn.title = "Muat semula semua data"; }
       };
       hiDariCache();
+      halDariCache();
       try { hantarTemaRingkasan(); } catch (e) {}
       muatHariIni(done);   // Q5: papan pemuka, bajet, tugasan, solat & semua tarikh dalam satu panggilan
       muatJadual(done);
       muatWishlist(done);
       muatDapur(done);
       muatSchema(done);
+      if (HAS_GAS) muatPukal();
     }
 
     // ---------- 1. KALENDAR ----------
@@ -2431,6 +2524,11 @@
     function muatJadual(onDone) {
       var range = calcRange();
       rpc('fetchEvents', ['semua', range.start, range.end], function(res) {
+        terapJadual(res, range);
+        (res.warnings || []).forEach(showWarn);
+      }, onDone, true);
+    }
+    function terapJadual(res, range) {
         loadedRange = range;
         CAL_CUTI = {}; (res.holidays || []).forEach(function(c) { CAL_CUTI[c.date] = (CAL_CUTI[c.date] ? CAL_CUTI[c.date] + ' · ' : '') + c.name; });
         CAL_SEK = res.schoolBreaks || [];
@@ -2441,12 +2539,10 @@
           if (!eventsMap[ev.dateKey]) eventsMap[ev.dateKey] = [];
           eventsMap[ev.dateKey].push(ev);
         });
-        (res.warnings || []).forEach(showWarn);
         selectDate(selectedDateKey || getTodayKey());
         renderUpcomingEvents();
         renderCalView();
         renderHariIni();
-      }, onDone, true);
     }
 
     function ensureRangeLoaded() {
@@ -2978,11 +3074,20 @@
 
     function muatDapur(onDone) {
       rpc('dapurData', [], function(r) {
-        trQMuat();
-        DK = { items: trQTindih(r.items || []), menu: r.menu || [], loaded: true, group: !!r.group };
-        renderDapur();
+        terapDapur(r);
         if (Object.keys(trQ).length) trQHantar();
       }, onDone, true);
+    }
+    function terapDapur(r) {
+      trQMuat();
+      DK = { items: trQTindih(r.items || []), menu: r.menu || [], loaded: true, group: !!r.group };
+      renderDapur();
+    }
+    // Resepi dan lauk: paparkan yang ada, segarkan jika lebih seminit
+    function dkSegar(sub) {
+      var lama = function(k) { return Date.now() - (halMasa[k] || 0) > 60000; };
+      if (sub === 'resepi' && RES && lama('resepiData')) muatResepi();
+      if (sub === 'lauk' && LA && lama('laukData')) muatLauk();
     }
     // sub: 'saya' | 'beli' | 'menu' | 'rekod' (nama lama 'tab-shopping' / 'tab-inventori' masih diterima)
     function bukaDapur(sub) {
@@ -2991,11 +3096,13 @@
       renderDapur();
       if (!DK.loaded) muatDapur();
       if (dkSub === 'rekod') muatRekodDapur();
+      dkSegar(dkSub);
     }
     function dkTukar(sub) {
       dkSub = sub === 'menu' ? 'resepi' : sub; renderDapur(); window.scrollTo(0, 0);
       if (sub === 'rekod') muatRekodDapur();
       if (sub === 'lauk') muatLauk();
+      dkSegar(dkSub === 'resepi' ? 'resepi' : '');
     }
     function dkTambahCepat() {
       bukaDapur('beli');
@@ -3958,7 +4065,7 @@
     function logKeluar() {
       bqMuat();
       if (!confirm('Log keluar dari peranti ini? PIN akan diminta semula.' + (BQ.length ? '\n\nAMARAN: ' + BQ.length + ' transaksi belum dihantar dan akan hilang.' : ''))) return;
-      modData = {}; dashData = null; KEW = null; BIL = null; TABUNG = null; SK = null; RM = null; RD = null; KS = null; DOK = null; WL = null; CUKAI = null; ckWho = ''; TAHUNAN = null; JL = null; KD = null;
+      modData = {}; dashData = null; KEW = null; BIL = null; TABUNG = null; SK = null; RM = null; RD = null; KS = null; DOK = null; WL = null; CUKAI = null; ckWho = ''; TAHUNAN = null; JL = null; KD = null; RES = null; LA = null; DKR = null; halAkhir = {}; halMasa = {};
       BQ = []; bqSimpan(); bqKunciMuat = '';
       trQ = {}; trQSimpan(); jlQ = {}; jlQSimpan(); jlQDimuat = false;
       var t = SESI.token;
@@ -5037,7 +5144,7 @@
 
     // ---------- SISTEM & SANDARAN ----------
     // Mesti sama dengan VERSI_CODE_ (Code.gs) dan VERSI_MODUL_ (Modul.gs)
-    var VERSI_UI = '2026-12-29a';
+    var VERSI_UI = '2026-12-29b';
     var bkData = null;
 
     function muatSandaran() {
@@ -5623,8 +5730,9 @@
     window.addEventListener('online', jlQHantar);
 
     function jlMuat(cb) {
-      rpc('jalanData', [], function(r) { jlQMuat(); JL = r; JL.trips.forEach(jlTindih); if (Object.keys(jlQ).length) jlQHantar(); cb(); });
+      rpc('jalanData', [], function(r) { terapJalan(r); if (Object.keys(jlQ).length) jlQHantar(); cb(); });
     }
+    function terapJalan(r) { jlQMuat(); JL = r; JL.trips.forEach(jlTindih); }
     function jlCari(id) { return ((JL && JL.trips) || []).find(function(t) { return t.id === id; }); }
     function jlGanti(t) {   // simpan jawapan pelayan tanpa memuat semula semuanya
       jlTindih(t);
@@ -5743,10 +5851,11 @@
     function ckGrp(g) { return ((CUKAI && CUKAI.grp) || []).find(function(x) { return x.g === g; }) || { g: g, n: g, be: '' }; }
     function ckMuat(cb) {
       rpc('cukaiData', [ckTahun || Number(getTodayKey().substring(0, 4))], function(r) {
-        CUKAI = r; CUKAI_KAT = r.kat; ckTahun = r.year; if (!ckWho) ckWho = ACTOR;
+        terapCukai(r);
         cb();
       });
     }
+    function terapCukai(r) { CUKAI = r; CUKAI_KAT = r.kat; ckTahun = r.year; if (!ckWho) ckWho = ACTOR; }
     function ckSetTahun(y) { ckTahun = Number(y); muatModul(); }
     function ckSetWho(w) { ckWho = w; renderModul(); }
     // Pilihan jenis pelepasan untuk <select>
@@ -5911,7 +6020,8 @@
 
     // ---------- LAPORAN SETAHUN ----------
     var TAHUNAN = null, thPilih = 0;
-    function thMuat(cb) { rpc('laporanTahun', [thPilih || Number(getTodayKey().substring(0, 4))], function(r) { TAHUNAN = r; thPilih = r.year; cb(); }); }
+    function thMuat(cb) { rpc('laporanTahun', [thPilih || Number(getTodayKey().substring(0, 4))], function(r) { terapTahunan(r); cb(); }); }
+    function terapTahunan(r) { TAHUNAN = r; thPilih = r.year; }
     function thSet(y) { thPilih = Number(y); muatModul(); }
     function tahunanHtml(r) {
       if (!r || !r.bulan) return emptyMsg('Memuatkan laporan…');
@@ -6803,7 +6913,8 @@
       rpc('backupRestore', [id], function(r) {
         showWarn('✅ Dipulihkan daripada "' + r.from + '". Data semasa sebelum ini disimpan sebagai "' + r.safe + '". App dimuat semula.');
         try { Object.keys(localStorage).forEach(function(k) { if (k.indexOf('hub_hi_') === 0) localStorage.removeItem(k); }); } catch (e) {}
-        dashData = null; KEW = null; muatSemuaData(); muatBkList();
+        dashData = null; KEW = null; SK = null; RM = null; RD = null; KS = null; DOK = null; WL = null; CUKAI = null; TAHUNAN = null; JL = null; KD = null; RES = null; LA = null; DKR = null;
+        muatSemuaData(); muatBkList();
       });
     }
     function eksportExcel(btn) {
@@ -6844,12 +6955,13 @@
       // Data yang sudah ada dipaparkan serta-merta, kemudian dikemas kini di latar
       var ada = false, buka = ++modBuka;
       modDariCache = '';
+      if (key === 'rumah') rdSah = false;
       if (modSedia(key)) { try { renderModul(); modDariCache = key; ada = true; } catch (e) { console.error('papar segera', key, e); } }
       if (!ada) {
         document.getElementById('modToolbar').innerHTML = ''; document.getElementById('modHero').innerHTML = '';
         document.getElementById('modBody').innerHTML = rangkaHtml();
-        setTimeout(function() { if (buka === modBuka) modGagal(key, true); }, 25000);
       }
+      if (!ada || key === 'rumah') setTimeout(function() { if (buka === modBuka) modGagal(key, true); }, 25000);
       modJalur();
       muatModul();
     }
@@ -6859,7 +6971,7 @@
     function rangkaHtml() { return '<div class="rangka" role="status" aria-label="Memuatkan"><i></i><i></i><i></i><i></i></div>'; }
     // Halaman tidak boleh terus "memuatkan" selama-lamanya: gagal atau terlalu lama -> butang Cuba lagi
     function modGagal(key, lama) {
-      if (currentMod !== key || !document.querySelector('#modBody .rangka')) return;
+      if (currentMod !== key || !(document.querySelector('#modBody .rangka') || (key === 'rumah' && !rdSah && document.querySelector('#modBody > [inert]')))) return;
       document.getElementById('modBody').innerHTML = sec('', '<div class="g-row"><div class="g-ic soon">📶</div><div class="g-t"><b>' + (lama ? 'Pelayan lambat menjawab' : 'Tidak dapat dimuatkan') + '</b><span>Semak sambungan internet, kemudian cuba lagi.</span></div>' +
         '<button class="btn btn-add kd-sm" onclick="bukaModul(currentMod)">Cuba lagi</button></div>');
     }
@@ -6878,7 +6990,7 @@
         case 'wishlist': return !!WL;
         case 'jalan': return !!JL;
         case 'kenderaan': return !!KD;
-        case 'rumah': return false;   // borang diari disimpan sambil ditaip: jangan ganti data semasa pengguna menaip
+        case 'rumah': return !!(RD && RM);   // diari hanya untuk dibaca sehingga data terkini tiba (rdKunci)
         case 'tarikh': if (TARIKH.length) modData.tarikh = TARIKH; return !!TARIKH.length;
         case 'resepi': return false;
       }
@@ -6890,7 +7002,7 @@
       if (currentMod !== key) return;
       var body = document.getElementById('modBody'), y = window.scrollY, a = document.activeElement, cari = a && a.type === 'search' && body.contains(a);
       var buka = Array.prototype.map.call(body.querySelectorAll('details'), function(d) { return d.open; });
-      if (modDariCache === key) { modDariCache = ''; if (modHtmlKini() === modHtml) return; }
+      if (modDariCache === key) { modDariCache = ''; if (modHtmlKini() === modHtml) { rdKunci(); return; } }
       if (cari) txRender(true); else renderModul();
       var d2 = body.querySelectorAll('details');
       if (d2.length === buka.length) buka.forEach(function(o, i) { if (o) d2[i].open = true; });
@@ -6933,8 +7045,8 @@
       }
       if (key === 'kenderaan') {
         rpc('kenderaanData', [], function(r) {
-          var prev = KD ? KD.cars.map(function(c) { return c.id; }) : null;
-          KD = r; modData.kereta = r.cars; modData.kenderaan = r.recs;
+          var prev = KD && !KD._salinan ? KD.cars.map(function(c) { return c.id; }) : null;
+          terapKenderaan(r);
           papar(); kdMuatFoto();
           if (prev) {   // Q5: kenderaan baru didaftar -> tawar jadual asas
             var baru = r.cars.find(function(c) { return prev.indexOf(c.id) < 0 && !r.recs.some(function(x) { return x.vehicleId === c.id; }); });
@@ -6960,11 +7072,13 @@
     function renderModul() {
       var ui = MOD_UI[currentMod] || MOD_UI_ASAS;
       if (!currentMod) return;
+      document.getElementById('modToolbar').inert = false;
       var tb = ui.toolbar(), bd = ui.render(modData[currentMod] || []), hr = currentMod === 'belanja' ? bajetHeroHtml() : '';
       document.getElementById('modToolbar').innerHTML = tb;
       document.getElementById('modBody').innerHTML = bd;
       document.getElementById('modHero').innerHTML = hr;
       modHtml = currentMod + '\n' + tb + '\n' + bd + '\n' + hr;
+      rdKunci();
       var ms = document.getElementById('modSub');
       if (ms && currentMod === 'belanja' && KEW && KEW.period) {
         ms.style.display = ''; ms.innerText = pendek(KEW.period.start) + ' – ' + pendek(KEW.period.end) + ' · ' + KEW.period.daysLeft + ' hari lagi hingga gaji';
@@ -6976,8 +7090,9 @@
     var SK = null, skChild = '';
     var SK_IC = { 'Yuran': '💵', 'Aktiviti': '🎈', 'Barang Dibawa': '🎒', 'Lain-lain': '📌', 'Jadual': '📌' };
     function muatSekolah(cb) {
-      rpc('sekolahData', [], function(r) { SK = r; modData.anak = r.anak; modData.tempat = r.tempat; modData.jadual = r.jadual; modData.sekolah = r.rekod; if (cb) cb(); });
+      rpc('sekolahData', [], function(r) { terapSekolah(r); if (cb) cb(); });
     }
+    function terapSekolah(r) { SK = r; modData.anak = r.anak; modData.tempat = r.tempat; modData.jadual = r.jadual; modData.sekolah = r.rekod; }
     function skKidToggle(btn, id) {
       btn.classList.toggle('on');
       var el = document.getElementById(id);
@@ -7464,8 +7579,17 @@
     }
     function rdTab(t) { modState.rdTab = t; renderModul(); rdMuatThumb(); var b = document.querySelector('.rd-tabs .on'); if (b && b.scrollIntoView) b.scrollIntoView({ block: 'nearest', inline: 'center' }); }
     function rdBaru() { RD_EDIT = null; rdTab('tambah'); }
+    // Diari rumah disimpan sambil ditaip. Salinan dalam telefon hanya untuk dibaca (rdSah = false) sehingga data terkini
+    // tiba, supaya perubahan pasangan di telefon lain tidak ditimpa oleh salinan lama. Tab masih boleh ditukar.
+    var rdSah = false;
+    function rdKunci() {
+      if (currentMod !== 'rumah') return;
+      var kunci = !rdSah && !!RD && (modState.rmSeg || 'diari') === 'diari';
+      Array.prototype.forEach.call(document.getElementById('modBody').children, function(e) { if (!e.classList.contains('rd-seg') && !e.classList.contains('rd-tabs')) e.inert = kunci; });
+      var tb = document.getElementById('modToolbar'); tb.inert = kunci;
+    }
     function rdMuat(cb) {
-      rpc('rdData', [], function(r) { RD = r; if (cb) cb(); });
+      rpc('rdData', [], function(r) { RD = r; rdSah = true; if (cb) cb(); });
     }
     function rdSimpanNanti(h) {
       clearTimeout(RD_SAVE_T);
@@ -8208,7 +8332,8 @@
           (r.vendorPhone && r.status !== 'Selesai' ? '<a class="btn btn-edit kd-sm rm-wa2" href="' + esc(rmWa(r.vendorPhone, 'Salam ' + (r.vendor || '') + ', ' + r.title.toLowerCase() + (r.area ? ' di ' + r.area.toLowerCase() : '') + ' rumah kami rosak' + (r.note ? ': ' + r.note : '') + '. Boleh datang periksa? Terima kasih.')) + '" target="_blank" rel="noopener noreferrer">💬 Tukang</a>' : '') + '</div></div>';
       }).join('') + '</div>';
     }
-    function rmMuat(cb) { rpc('rmData', [], function(r) { RM = r; modData.rumah = r.jadual; modData.aset = r.aset; modData.rosak = r.rosak; if (cb) cb(); }); }
+    function rmMuat(cb) { rpc('rmData', [], function(r) { terapSelenggara(r); if (cb) cb(); }); }
+    function terapSelenggara(r) { RM = r; modData.rumah = r.jadual; modData.aset = r.aset; modData.rosak = r.rosak; }
     function rmMuatFoto() {
       if (!RM) return;
       ['aset', 'rosak'].forEach(function(key) {
@@ -8428,7 +8553,8 @@ var WHO_P = {"WFA_B":[[0,2.5,2.9,3.3,3.9,4.3],[1,3.4,3.9,4.5,5.1,5.7],[2,4.4,4.9
 
     // ---------- KESIHATAN ----------
     var KS = null, KS_UMUR = function(m) { return m === 0 ? 'Lahir' : m < 24 ? m + ' bulan' : Math.round(m / 12) + ' tahun'; };
-    function ksMuat(cb) { rpc('kesihatanData', [], function(r) { KS = r; modData.kesihatan = []; if (cb) cb(); }); }
+    function ksMuat(cb) { rpc('kesihatanData', [], function(r) { terapSihat(r); if (cb) cb(); }); }
+    function terapSihat(r) { KS = r; modData.kesihatan = []; }
     function ksSegar() { ksMuat(function() { if (currentMod === 'kesihatan') renderModul(); else if (currentMod === 'anak') renderModul(); }); muatTarikh(); }
     function ksTab(t) { modState.ksTab = t; renderModul(); }
     function ksTambah() {
@@ -8767,7 +8893,8 @@ var WHO_P = {"WFA_B":[[0,2.5,2.9,3.3,3.9,4.3],[1,3.4,3.9,4.5,5.1,5.7],[2,4.4,4.9
         (fl.length < 5 ? '<button type="button" class="dok-add" data-id="' + esc(r.id) + '" onclick="dokTambahFail(this.dataset.id, true)">📷</button><button type="button" class="dok-add" data-id="' + esc(r.id) + '" onclick="dokTambahFail(this.dataset.id, false)">📎 Fail</button>' : '') + '</span>' +
         (r.expiry ? '<button class="btn btn-edit kd-sm" data-id="' + esc(r.id) + '" onclick="dokBaharu(this.dataset.id)">🔁 Perbaharui</button>' : '') + '</div></div>';
     }
-    function dokMuat(cb) { rpc('dokData', [], function(r) { DOK = r; modData.dokumen = r.rows; if (cb) cb(); }); }
+    function dokMuat(cb) { rpc('dokData', [], function(r) { terapDokumen(r); if (cb) cb(); }); }
+    function terapDokumen(r) { DOK = r; modData.dokumen = r.rows; }
     function dokTambahFail(id, kamera) {
       var inp = document.createElement('input'); inp.type = 'file'; inp.accept = kamera ? 'image/*' : 'image/*,application/pdf'; if (kamera) inp.setAttribute('capture', 'environment');
       inp.style.display = 'none'; document.body.appendChild(inp);
@@ -8805,8 +8932,9 @@ var WHO_P = {"WFA_B":[[0,2.5,2.9,3.3,3.9,4.3],[1,3.4,3.9,4.5,5.1,5.7],[2,4.4,4.9
     // ---------- RESEPI (sub-tab Dapur) ----------
     var RES = null, RES_FOTO = {};
     function muatResepi(cb) {
-      rpc('resepiData', [], function(r) { RES = r; modData.resepi = r.rows; resFotoMuat(); if (dkSub === 'resepi') renderDapur(); if (cb) cb(); }, null, true);
+      rpc('resepiData', [], function(r) { terapResepi(r); resFotoMuat(); if (dkSub === 'resepi') renderDapur(); if (cb) cb(); }, null, true);
     }
+    function terapResepi(r) { RES = r; modData.resepi = r.rows; }
     function resFotoMuat() {
       var ids = (RES ? RES.rows : []).filter(function(o) { return o.photo && RES_FOTO[o.id + ':f'] !== o.photo; }).map(function(o) { return o.id; });
       if (!ids.length) return;
@@ -8986,7 +9114,8 @@ var WHO_P = {"WFA_B":[[0,2.5,2.9,3.3,3.9,4.3],[1,3.4,3.9,4.5,5.1,5.7],[2,4.4,4.9
     // ---------- WISHLIST ----------
     var WL = null, WL_FOTO = {};
     var WL_CAT = { Anak: '👶', Suami: '👨', Isteri: '👩', Rumah: '🏠', Bersama: '👪' };
-    function wlMuat(cb) { rpc('wlData', [], function(r) { WL = r; modData.wishlist = r.rows; wlFotoMuat(); if (cb) cb(); }); }
+    function wlMuat(cb) { rpc('wlData', [], function(r) { terapWishlist(r); wlFotoMuat(); if (cb) cb(); }); }
+    function terapWishlist(r) { WL = r; modData.wishlist = r.rows; }
     function wlFotoMuat() {
       var ids = (WL ? WL.rows : []).filter(function(o) { return o.hasPhoto && !WL_FOTO[o.id]; }).map(function(o) { return o.id; });
       if (!ids.length) return;
@@ -9134,6 +9263,7 @@ var WHO_P = {"WFA_B":[[0,2.5,2.9,3.3,3.9,4.3],[1,3.4,3.9,4.5,5.1,5.7],[2,4.4,4.9
         }).join('') : '<div class="tb-mv"><span>Belum ada belanja dipautkan. Pilih kenderaan semasa merekod belanja kategori Kenderaan.</span></div>') + '</details></div></div></section>';
       return h;
     }
+    function terapKenderaan(r) { KD = r; modData.kereta = r.cars; modData.kenderaan = r.recs; }
     function kdMuatFoto() {
       var ids = ((KD && KD.cars) || []).filter(function(c) { return c.photo && !(KR_FOTO[c.id] && KR_FOTO[c.id].f === c.photo); }).map(function(c) { return c.id; });
       if (!ids.length) return;
@@ -9460,8 +9590,9 @@ var WHO_P = {"WFA_B":[[0,2.5,2.9,3.3,3.9,4.3],[1,3.4,3.9,4.5,5.1,5.7],[2,4.4,4.9
       try { var c = JSON.parse(localStorage.getItem(hiCacheKey()) || 'null'); if (c && c.today === getTodayKey()) hiTerap(c, true); else if (c && c.kew) kewSemalam(c.kew, c.today); } catch (e) {}
     }
     function muatHariIni(onDone) {
-      var no = ++kewNo;
+      var no = ++kewNo, hn = ++halNo;
       rpc('hariIniData', [], function(r) {
+        if (r.tarikh) halTiba('tarikhList', hn, { success: true, items: r.tarikh });
         segarAkhir = Date.now(); bqHantar();
         hiTerap(r, false, no);
         if (r.tarikh) terapTarikh(r.tarikh); else muatTarikh();
@@ -9479,7 +9610,7 @@ var WHO_P = {"WFA_B":[[0,2.5,2.9,3.3,3.9,4.3],[1,3.4,3.9,4.5,5.1,5.7],[2,4.4,4.9
       if (mod === 'kad') { var gk = function() { kadBayarForm(id); }; return KEW ? gk() : muatKewangan(gk); }
       if (mod === 'tabung') return rpc('tabungData', [], function(r) { TABUNG = r; modData.tabung = (r.goals || []).map(function(g) { return g.rec; }); tbSimpan(id); });
       if (mod === 'kereta' || mod === 'kenderaan') return rpc('kenderaanData', [], function(r) {
-        KD = r; modData.kereta = r.cars; modData.kenderaan = r.recs;
+        terapKenderaan(r);
         if (mod === 'kereta') kdBaharu(id, sub === 'insurance' ? 'insurance' : 'roadTax');
         else withSchema(function() { currentMod = 'kenderaan'; modAct('siap', id); });
       });

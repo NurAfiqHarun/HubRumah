@@ -20,7 +20,7 @@
  * Lajur Sheet mengikut susunan medan; menyisip di tengah akan menyebabkan data lama tersalah lajur.
  */
 
-var VERSI_MODUL_ = '2026-12-29a';   // mesti sama dengan VERSI_CODE_ (Code.gs) dan VERSI_UI (Index.html)
+var VERSI_MODUL_ = '2026-12-29b';   // mesti sama dengan VERSI_CODE_ (Code.gs) dan VERSI_UI (Index.html)
 
 var EXP_CATS_ = ['Dapur', 'Anak', 'Bil', 'Kenderaan', 'Rumah', 'Makan Luar', 'Kesihatan', 'Pendidikan', 'Lain-lain'];
 var DAYS_MY_ = ['Isnin', 'Selasa', 'Rabu', 'Khamis', 'Jumaat', 'Sabtu', 'Ahad'];
@@ -2270,6 +2270,23 @@ function menuHariIni_(today) {
     return { id: m.id, meal: m.meal, dish: m.dish, recipeId: r ? r.id : '', recipeTitle: r ? r.title : '',
              missing: missing, inList: missing.filter(function (i) { return inStock_(i, shop); }), n: ings.length };
   }) };
+}
+// Data semua halaman dalam satu larian: setiap sheet dibaca sekali sahaja (ROWS_CACHE_) dan kos memulakan larian dibayar sekali.
+// minta: [[nama fungsi, [hujah]], ...]. Hanya fungsi bacaan dalam PUKAL_ dilayan. Bahagian yang gagal ditinggalkan; app
+// akan memintanya sendiri apabila halaman itu dibuka.
+var PUKAL_ = {};
+('modList sekolahData kesihatanData kenderaanData rmData rdData dokData wlData jalanData cukaiData laporanTahun fetchLog ' +
+ 'resepiData laukData dapurRekod').split(' ').forEach(function (n) { PUKAL_[n] = true; });
+function pukalData(minta) {
+  return api_(function () {
+    var mula = Date.now(), out = [];
+    (Array.isArray(minta) ? minta : []).slice(0, 30).forEach(function (x) {
+      var n = String((x || [])[0] || ''), a = Array.isArray((x || [])[1]) ? x[1] : [];
+      if (PUKAL_[n] !== true || Date.now() - mula > 25000) return;
+      try { var r = globalThis[n].apply(null, a); if (r && r.success) out.push({ n: n, a: a, r: r }); } catch (e) { console.error('pukal ' + n, e); }
+    });
+    return { success: true, data: out };
+  });
 }
 function hariIniData() {
   return api_(function () {
