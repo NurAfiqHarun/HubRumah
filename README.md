@@ -226,6 +226,7 @@ Gantikan ketiga-tiga fail bersama-sama. App memberi amaran jika versinya tidak s
 | Log masuk dikunci | Tunggu tempoh kunci tamat, atau jalankan `bukaKunciPin` dari editor |
 | Imbasan resit gagal | Pastikan Drive API v3 ditambah dalam Services |
 | Tarikh tersasar sehari | Samakan zon masa skrip, Sheet dan Calendar |
+| Halaman lambat pada kali pertama | Kali pertama selepas log masuk atau kemas kini versi, data semua halaman masih dimuatkan di latar. Selepas itu halaman dibuka daripada salinan dalam telefon |
 | Halaman terus memuatkan | Tekan **Cuba lagi** yang muncul apabila pelayan gagal atau tidak menjawab dalam 25 saat |
 | Halaman PWA kosong | Semak `ALLOW_EMBED` = `1`, akses **Anyone** dan pautan berakhir dengan `/exec` |
 | Notifikasi bank tidak sampai | Tekan **Uji pautan**, kemudian semak **Notifikasi terakhir** dalam kad Bot Telegram |
@@ -237,6 +238,8 @@ Gantikan ketiga-tiga fail bersama-sama. App memberi amaran jika versinya tidak s
 - Naikkan versi yang sama dalam `VERSI_CODE_`, `VERSI_MODUL_` dan `VERSI_UI` bagi setiap keluaran.
 - Setiap modul dalam `MOD_META` perlu paparan dalam `MOD_UI` (`Index.html`). Halaman yang datanya sudah ada dipaparkan serta-merta dan dikemas kini di latar (`modSedia`, `paparModul`).
 - `budgetSummary` dan `hariIniData` membawa senarai semua halaman Bajet dalam `senarai`, supaya halaman itu tidak perlu panggilan sendiri untuk dibuka.
+- Jawapan bacaan halaman disimpan dalam telefon (`HAL`, awalan `hub_hi_h_`) dan dipaparkan dahulu apabila app dibuka semula. `pukalData` mengambil data semua halaman dalam satu panggilan di latar. Modul baharu dengan fungsi bacaan sendiri perlu ditambah ke `HAL` (`Index.html`) dan `PUKAL_` (`Modul.gs`), dan fungsi penulisannya mesti dikenali oleh `RPC_TULIS`.
+- Diari Rumah disimpan sambil ditaip, jadi salinan dalam telefon hanya untuk dibaca sehingga data terkini tiba (`rdKunci`).
 - Fungsi baharu yang dipanggil oleh antara muka mesti ditambah ke `RPC_ALLOW_` dalam `Code.gs`. Gunakan `api_` untuk bacaan dan `write_` untuk penulisan.
 - Medan baharu dalam `MODULES_` mesti ditambah di **hujung** senarai `fields`, kerana lajur Sheet mengikut susunan itu.
 - Had dan kod pelepasan cukai terletak dalam `CUKAI_GRP_` dan `CUKAI_KAT_`. Semak semula setiap tahun.
