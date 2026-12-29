@@ -20,7 +20,7 @@
  * Lajur Sheet mengikut susunan medan; menyisip di tengah akan menyebabkan data lama tersalah lajur.
  */
 
-var VERSI_MODUL_ = '2026-12-28c';   // mesti sama dengan VERSI_CODE_ (Code.gs) dan VERSI_UI (Index.html)
+var VERSI_MODUL_ = '2026-12-29a';   // mesti sama dengan VERSI_CODE_ (Code.gs) dan VERSI_UI (Index.html)
 
 var EXP_CATS_ = ['Dapur', 'Anak', 'Bil', 'Kenderaan', 'Rumah', 'Makan Luar', 'Kesihatan', 'Pendidikan', 'Lain-lain'];
 var DAYS_MY_ = ['Isnin', 'Selasa', 'Rabu', 'Khamis', 'Jumaat', 'Sabtu', 'Ahad'];
@@ -617,9 +617,11 @@ var DUE_MODULES_ = ['tugasan', 'penting', 'bil', 'hutang', 'sekolah', 'kenderaan
 // PEMBANTU TARIKH
 // ==========================================
 
+// Tarikh tempatan -> 'yyyy-MM-dd' tanpa memanggil Utilities (dipanggil beribu kali dalam gelung)
+function kunciTarikh_(d) { return d.getFullYear() + '-' + ('0' + (d.getMonth() + 1)).slice(-2) + '-' + ('0' + d.getDate()).slice(-2); }
 function addDays_(key, n) {
   var d = parseDateKey_(key);
-  return fmt_(new Date(d.getFullYear(), d.getMonth(), d.getDate() + n), 'yyyy-MM-dd');
+  return kunciTarikh_(new Date(d.getFullYear(), d.getMonth(), d.getDate() + n));
 }
 function addMonths_(key, n) {
   var d = parseDateKey_(key);
@@ -711,7 +713,7 @@ function cleanField_(f, v) {
 
 function modRows_(key) {
   var m = MODULES_[key], cfg = modCfg_(key);
-  var zone = getSS_().getSpreadsheetTimeZone(), today = todayKey_();
+  var zone = ssTz_(), today = todayKey_();
   return readRows_(cfg).map(function (r) {
     var o = { id: String(r[0]) };
     m.fields.forEach(function (f, i) {
@@ -983,7 +985,7 @@ function kmRate_(s) {
 function krInfo_() {
   if (KR_INFO_) return KR_INFO_;
   KR_INFO_ = {};
-  var cfg = modCfg_('kereta'), f = MODULES_.kereta.fields, zone = getSS_().getSpreadsheetTimeZone();
+  var cfg = modCfg_('kereta'), f = MODULES_.kereta.fields, zone = ssTz_();
   var ix = function (k) { for (var i = 0; i < f.length; i++) if (f[i].k === k) return i + 1; return -1; };
   var io = ix('odometer'), id = ix('kmDate'), il = ix('kmLog');
   readRows_(cfg).forEach(function (r) {
@@ -2274,7 +2276,7 @@ function hariIniData() {
     var who = CURRENT_WHO_ || 'Suami', today = todayKey_(), out = { success: true, today: today };
     // Tiada kunci luar: setiap rekod automatik (gaji, auto-debit, berulang) mengambil kuncinya sendiri dan menyemak
     // semula sebelum menulis. Di luar kunci, setiap sheet dibaca sekali sahaja (ROWS_CACHE_).
-    try { out.kew = budgetCore_(who); } catch (eK) { out.kew = null; console.error('hi kew', eK); }
+    try { out.kew = bajetPenuh_(who); } catch (eK) { out.kew = null; console.error('hi kew', eK); }
     var d = dashboardData_(); out.tarikh = d.tarikhAll; delete d.tarikhAll; out.dash = d;
     selepasTulis_();
     out.tugasan = modRows_('tugasan');
@@ -5330,7 +5332,7 @@ function migrateWishlistTasks() {
   return write_(function () {
     var cfg = SHEETS_.wishlist, sh = getSheet_(cfg), last = sh.getLastRow();
     if (last < 2) return { success: true, moved: 0 };
-    var zone = getSS_().getSpreadsheetTimeZone();
+    var zone = ssTz_();
     var rows = sh.getRange(2, 1, last - 1, cfg.headers.length).getValues(), del = [], moved = 0;
     rows.forEach(function (r, i) {
       if (String(r[0]).trim() === '' || String(r[3]) !== 'Tugasan') return;
@@ -5952,7 +5954,7 @@ function sampahModul_(nama) {
 function buangRekod_(cfg, id) {
   var sh = getSheet_(cfg), row = findRow_(sh, id);
   if (!row) return { success: true };
-  var zone = getSS_().getSpreadsheetTimeZone();
+  var zone = ssTz_();
   var vals = sh.getRange(row, 1, 1, cfg.headers.length).getValues()[0].map(function (v) { return v instanceof Date ? normDate_(v, zone) : v; });
   var js = JSON.stringify(vals), m = sampahModul_(cfg.name), tajuk = String(vals[1] || '');
   if (m && m.key) { try { tajuk = MODULES_[m.key].titleOf(modFindObj_(m.key, id)); } catch (e) {} }
@@ -6220,25 +6222,42 @@ function bilData() {
   return api_(function () {
     bilMigrate_();
     autoDebitRun_();
-    var today = todayKey_(), per = budgetPeriod_(today, payDates_()), bills = modRows_('bil'), byId = {}, byTitle = {};
-    bills.forEach(function (b) { byId[b.id] = b; byTitle[String(b.title).toLowerCase()] = b; });
-    var paid = [];
-    modRows_('belanja').forEach(function (t) {
-      if (txType_(t) !== 'Perbelanjaan' || t.date < per.start || t.date > per.end) return;
-      var m = /^BIL:([^:]+):/.exec(t.ref || ''), b = m ? byId[m[1]] : null;
-      if (!b && !t.ref && t.category === 'Bil') b = byTitle[String(t.note || '').replace(/ \(auto-debit\)$/, '').toLowerCase()] || null;
-      if (!b && !m) return;
-      paid.push({ id: t.id, billId: b ? b.id : (m ? m[1] : ''), title: b ? b.title : t.note, date: t.date, amount: Number(t.amount) || 0,
-                  account: t.account, who: t.who, auto: / \(auto-debit\)$/.test(t.note || '') });
-    });
-    paid.sort(function (a, b) { return a.date < b.date ? 1 : -1; });
-    var info = null; try { info = JSON.parse(prop_('BIL_V2') || 'null'); } catch (e) {}
-    return { success: true, today: today, period: per, bills: bills, paid: paid, moved: info && info.moved && info.moved.length ? info.moved : [] };
+    return bilTeras_();
   });
+}
+function bilTeras_() {
+  var today = todayKey_(), per = budgetPeriod_(today, payDates_()), bills = modRows_('bil'), byId = {}, byTitle = {};
+  bills.forEach(function (b) { byId[b.id] = b; byTitle[String(b.title).toLowerCase()] = b; });
+  var paid = [];
+  modRows_('belanja').forEach(function (t) {
+    if (txType_(t) !== 'Perbelanjaan' || t.date < per.start || t.date > per.end) return;
+    var m = /^BIL:([^:]+):/.exec(t.ref || ''), b = m ? byId[m[1]] : null;
+    if (!b && !t.ref && t.category === 'Bil') b = byTitle[String(t.note || '').replace(/ \(auto-debit\)$/, '').toLowerCase()] || null;
+    if (!b && !m) return;
+    paid.push({ id: t.id, billId: b ? b.id : (m ? m[1] : ''), title: b ? b.title : t.note, date: t.date, amount: Number(t.amount) || 0,
+                account: t.account, who: t.who, auto: / \(auto-debit\)$/.test(t.note || '') });
+  });
+  paid.sort(function (a, b) { return a.date < b.date ? 1 : -1; });
+  var info = null; try { info = JSON.parse(prop_('BIL_V2') || 'null'); } catch (e) {}
+  return { success: true, today: today, period: per, bills: bills, paid: paid, moved: info && info.moved && info.moved.length ? info.moved : [] };
 }
 
 function budgetSummary() {
-  return api_(function () { var r = budgetCore_(CURRENT_WHO_ || 'Suami'); selepasTulis_(); return r; });   // kunci diambil hanya apabila ada rekod automatik
+  return api_(function () { var r = bajetPenuh_(CURRENT_WHO_ || 'Suami'); selepasTulis_(); return r; });   // kunci diambil hanya apabila ada rekod automatik
+}
+
+// Ringkasan + senarai setiap halaman Bajet dalam satu jawapan. Semua sheet ini sudah dibaca oleh budgetCore_
+// (ROWS_CACHE_), jadi tambahannya hampir percuma dan app boleh membuka Akaun, Bil, Berulang dan lain-lain serta-merta.
+function bajetPenuh_(who) {
+  var r = budgetCore_(who), per = r.period, s = {};
+  var cuba = function (k, fn) { try { s[k] = fn(); } catch (e) { console.error('bajet ' + k, e); } };   // satu bahagian rosak tidak menghalang yang lain
+  cuba('belanja', function () { return modRows_('belanja').filter(function (t) { return t.date >= per.start && t.date <= per.end; }); });
+  ['bajet', 'akaun', 'hutang', 'berulang', 'sumberGaji', 'jadualGaji'].forEach(function (k) { cuba(k, function () { return modRows_(k); }); });
+  cuba('bil', bilTeras_);
+  cuba('tabung', function () { return { success: true, period: per, goals: tabungState_(per) }; });
+  cuba('analitik', analitikTeras_);
+  r.senarai = s;
+  return r;
 }
 
 function budgetCore_(meWho) {
@@ -6316,21 +6335,20 @@ function computeAnalytics_(o) {
   };
 }
 
-function budgetAnalytics() {
-  return api_(function () {
-    var today = todayKey_(), dates = payDates_();
-    var per = budgetPeriod_(today, dates);
-    var starts = dates.filter(function (d) { return d <= per.start; }).slice(-6);
-    if (!starts.length || starts[starts.length - 1] !== per.start) starts.push(per.start);
-    var periods = starts.map(function (st, i) {
-      return { start: st, end: i < starts.length - 1 ? addDays_(starts[i + 1], -1) : per.end };
-    });
-    var a = computeAnalytics_({ today: today, periods: periods, txns: modRows_('belanja') });
-    a.success = true;
-    a.period = per;
-    try { a.report = laporanTempoh_(today); } catch (eR) { a.report = null; }
-    return a;
+function budgetAnalytics() { return api_(analitikTeras_); }
+function analitikTeras_() {
+  var today = todayKey_(), dates = payDates_();
+  var per = budgetPeriod_(today, dates);
+  var starts = dates.filter(function (d) { return d <= per.start; }).slice(-6);
+  if (!starts.length || starts[starts.length - 1] !== per.start) starts.push(per.start);
+  var periods = starts.map(function (st, i) {
+    return { start: st, end: i < starts.length - 1 ? addDays_(starts[i + 1], -1) : per.end };
   });
+  var a = computeAnalytics_({ today: today, periods: periods, txns: modRows_('belanja') });
+  a.success = true;
+  a.period = per;
+  try { a.report = laporanTempoh_(today); } catch (eR) { a.report = null; }
+  return a;
 }
 
 // Simpan transaksi dari butang ＋ RM (Perbelanjaan / Pendapatan / Pindahan)

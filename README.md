@@ -40,6 +40,7 @@ App mempunyai enam bahagian utama: **Hari Ini, Kalendar, Tugasan, Bajet, Dapur**
 - Menyokong langkah kerja, anggaran kos, sejarah dan templat rutin rumah.
 
 ### Bajet
+- Empat bahagian: **Ringkasan**, **Transaksi**, **Akaun** dan **Urus** (bil, hutang, berulang, tabung, had, pendapatan dan kategori).
 - Akaun bank, e-dompet, tunai dan kad kredit, dengan pendapatan, perbelanjaan dan pindahan.
 - Bajet dikira mengikut **tempoh gaji**, bukan bulan kalendar.
 - Had kategori dengan amaran pada 80% dan 100%.
@@ -225,6 +226,7 @@ Gantikan ketiga-tiga fail bersama-sama. App memberi amaran jika versinya tidak s
 | Log masuk dikunci | Tunggu tempoh kunci tamat, atau jalankan `bukaKunciPin` dari editor |
 | Imbasan resit gagal | Pastikan Drive API v3 ditambah dalam Services |
 | Tarikh tersasar sehari | Samakan zon masa skrip, Sheet dan Calendar |
+| Halaman terus memuatkan | Tekan **Cuba lagi** yang muncul apabila pelayan gagal atau tidak menjawab dalam 25 saat |
 | Halaman PWA kosong | Semak `ALLOW_EMBED` = `1`, akses **Anyone** dan pautan berakhir dengan `/exec` |
 | Notifikasi bank tidak sampai | Tekan **Uji pautan**, kemudian semak **Notifikasi terakhir** dalam kad Bot Telegram |
 | Ringkasan harian atau bot tidak berjalan | Jalankan `setupDailyReminder` atau `telegramSetupEditor` dari editor dan beri kebenaran |
@@ -233,6 +235,8 @@ Gantikan ketiga-tiga fail bersama-sama. App memberi amaran jika versinya tidak s
 
 - Tiada langkah binaan. Kod ditampal terus ke Apps Script (runtime V8).
 - Naikkan versi yang sama dalam `VERSI_CODE_`, `VERSI_MODUL_` dan `VERSI_UI` bagi setiap keluaran.
+- Setiap modul dalam `MOD_META` perlu paparan dalam `MOD_UI` (`Index.html`). Halaman yang datanya sudah ada dipaparkan serta-merta dan dikemas kini di latar (`modSedia`, `paparModul`).
+- `budgetSummary` dan `hariIniData` membawa senarai semua halaman Bajet dalam `senarai`, supaya halaman itu tidak perlu panggilan sendiri untuk dibuka.
 - Fungsi baharu yang dipanggil oleh antara muka mesti ditambah ke `RPC_ALLOW_` dalam `Code.gs`. Gunakan `api_` untuk bacaan dan `write_` untuk penulisan.
 - Medan baharu dalam `MODULES_` mesti ditambah di **hujung** senarai `fields`, kerana lajur Sheet mengikut susunan itu.
 - Had dan kod pelepasan cukai terletak dalam `CUKAI_GRP_` dan `CUKAI_KAT_`. Semak semula setiap tahun.
