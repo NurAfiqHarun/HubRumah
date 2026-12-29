@@ -94,7 +94,7 @@ flowchart LR
 | `Code.gs` | Teras pelayan: PIN dan sesi, kunci penulisan, bacaan Sheet, kalendar, wishlist dan OCR |
 | `Modul.gs` | Semua modul lain: bajet, dapur, tugasan, cukai, kesihatan, Telegram, sandaran dan sebagainya |
 | `Index.html` | Keseluruhan antara muka: HTML, CSS dan JavaScript |
-| `alat/kemas-kini.sh` | Menghantar versi baharu ke Apps Script dari Google Cloud Shell |
+| `alat/kemas-kini.sh` | Menghantar versi baharu ke Apps Script, dari Google Cloud Shell atau GitHub Actions |
 | `docs/` | Halaman PWA di GitHub Pages untuk memasang app pada skrin penuh |
 
 Tab dalam Google Sheets dan kebanyakan folder Drive dicipta secara automatik apabila mula digunakan.
@@ -212,6 +212,22 @@ App berhubung dengan perkhidmatan luar ini apabila ciri berkaitan digunakan: JAK
 ## Kemas kini versi
 
 Buat sandaran dahulu dalam Lagi > Sistem & sandaran, kemudian pilih satu cara.
+
+### Automatik selepas merge
+
+Apabila `Code.gs`, `Modul.gs` atau `Index.html` berubah dalam branch utama, GitHub menghantar versi itu ke app anda. Keputusannya ada dalam [Actions](https://github.com/NurAfiqHarun/HubRumah/actions/workflows/kemas-kini-app.yml).
+
+Persediaan sekali sahaja:
+
+1. Selesaikan dahulu cara "Dengan satu arahan" di bawah sekali.
+2. Di GitHub, buka [Settings > Environments](https://github.com/NurAfiqHarun/HubRumah/settings/environments) dan cipta environment bernama `app`.
+3. Dalam **Deployment branches and tags**, pilih **Selected branches and tags** dan tambah nama branch utama sahaja.
+4. Dalam Cloud Shell, jalankan arahan yang sama dengan `auto` di hujungnya. Salin kunci yang dipaparkan.
+5. Dalam environment `app`, tekan **Add environment secret**, namakan `HUB_KUNCI` dan tampal kunci itu.
+
+Untuk menguji atau mengembalikan versi, buka Actions > **Kemas kini app** > **Run workflow** dan pilih `semak`, `kemas` atau `balik`.
+
+Kunci itu mengandungi log masuk Google yang boleh mengubah semua projek Apps Script dalam akaun anda. Hidupkan pengesahan dua langkah GitHub. Untuk membatalkannya, buang akses clasp di [akaun Google anda](https://myaccount.google.com/connections) dan padam secret itu.
 
 ### Dengan satu arahan (dalam browser)
 

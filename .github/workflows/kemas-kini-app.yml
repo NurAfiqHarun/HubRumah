@@ -1,0 +1,48 @@
+# Menghantar versi baharu Hub Rumah ke Apps Script selepas PR di-merge ke branch utama.
+# Persediaan: README, bahagian "Kemas kini versi". Log ini awam, jadi jangan cetak kod atau nilai rahsia.
+name: Kemas kini app
+
+on:
+  push:
+    branches: [claude/project-thread-qltfgy]
+    paths: [Code.gs, Modul.gs, Index.html]
+  workflow_dispatch:
+    inputs:
+      pilihan:
+        description: Apa yang perlu dibuat
+        type: choice
+        options: [kemas, semak, balik]
+        default: kemas
+
+permissions: {}
+
+concurrency:
+  group: kemas-kini-app
+  cancel-in-progress: false
+
+jobs:
+  hantar:
+    if: github.ref == format('refs/heads/{0}', github.event.repository.default_branch)
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    environment: app
+    steps:
+      # Tiada action luar digunakan, kerana kerja ini memegang log masuk Google
+      - name: Ambil kod
+        run: |
+          git init -q .
+          git fetch -q --depth 1 "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY" "$GITHUB_SHA"
+          git checkout -q FETCH_HEAD
+      - name: Pasang clasp
+        run: npm ci --prefix alat --ignore-scripts --no-fund --no-audit
+      - name: Hantar ke Apps Script
+        env:
+          HUB_KUNCI: ${{ secrets.HUB_KUNCI }}
+          PILIHAN: ${{ inputs.pilihan || 'kemas' }}
+        run: |
+          if [ -z "$HUB_KUNCI" ]; then
+            echo "::error::Secret HUB_KUNCI belum ada dalam environment app. Lihat README, bahagian Kemas kini versi."
+            exit 1
+          fi
+          export HUB_CLASP="$GITHUB_WORKSPACE/alat/node_modules/.bin/clasp" HUB_SUMBER="file://$GITHUB_WORKSPACE"
+          bash alat/kemas-kini.sh "$PILIHAN"

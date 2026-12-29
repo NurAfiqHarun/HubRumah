@@ -4,7 +4,9 @@
 #   kemas-kini.sh          hantar versi terbaharu
 #   kemas-kini.sh semak    bandingkan sahaja, tiada apa-apa diubah
 #   kemas-kini.sh balik    kembalikan app kepada versi sebelum kemas kini terakhir
+#   kemas-kini.sh auto     sediakan kunci untuk kemas kini automatik selepas merge
 # Script ID, pautan app dan log masuk disimpan dalam $HOME sahaja, bukan dalam repo.
+# Aliran kerja GitHub (.github/workflows/kemas-kini-app.yml) menjalankan skrip yang sama dengan kunci itu dalam HUB_KUNCI.
 set -euo pipefail
 umask 077
 
@@ -13,10 +15,15 @@ RUMAH="${HUB_FOLDER:-$HOME/.hubrumah}"
 TETAPAN="$RUMAH/tetapan"
 CLASP_VERSI="3.4.1"
 MOD="${1:-kemas}"
+KUNCI="${HUB_KUNCI:-}"; unset HUB_KUNCI
 
 kata() { printf '%s\n' "$@"; }
-gagal() { printf '\n❌ %s\n' "$*" >&2; exit 1; }
-tanya() { local j=''; read -r -p "$1" j </dev/tty || gagal "Tiada jawapan. Tiada apa-apa diubah."; printf '%s' "$j"; }
+gagal() {
+  printf '\n❌ %s\n' "$*" >&2
+  [ -z "${GITHUB_ACTIONS:-}" ] || printf '::error::%s\n' "$*" >&2
+  exit 1
+}
+tanya() { [ -z "$KUNCI" ] || gagal "Kunci automatik tidak lengkap."; local j=''; read -r -p "$1" j </dev/tty || gagal "Tiada jawapan. Tiada apa-apa diubah."; printf '%s' "$j"; }
 baca() { [ -f "$TETAPAN" ] && sed -n "s/^$1=//p" "$TETAPAN" | tail -1 || true; }
 simpan() {
   touch "$TETAPAN"
@@ -30,8 +37,23 @@ sama() { node -e '
   const b = f => require("fs").readFileSync(f, "utf8").replace(/\r/g, "").trimEnd();
   process.exit(b(process.argv[1]) === b(process.argv[2]) ? 0 : 1);' "$1" "$2"; }
 
-case "$MOD" in kemas|semak|balik) ;; *) gagal "Pilihan tidak dikenali: $MOD (guna: semak, balik, atau kosong)";; esac
+case "$MOD" in kemas|semak|balik|auto) ;; *) gagal "Pilihan tidak dikenali: $MOD (guna: semak, balik, auto, atau kosong)";; esac
 mkdir -p "$RUMAH"
+setuju() { [ -n "$KUNCI" ] || [ "$(tanya "$1 Taip ya: ")" = ya ] || gagal "Dibatalkan. Tiada apa-apa diubah."; }
+
+# Mod automatik: kunci mengandungi log masuk, Script ID dan pautan. Setiap nilai disembunyikan daripada log awam GitHub.
+if [ -n "$KUNCI" ]; then
+  HUB_K="$KUNCI" node -e '
+    const fs = require("fs"), [rumah, tetapan] = process.argv.slice(1);
+    let k; try { k = JSON.parse(Buffer.from(process.env.HUB_K.replace(/\s/g, ""), "base64").toString("utf8")); } catch (e) { process.exit(1); }
+    if (!k || !k.s || !k.d || !k.l) process.exit(1);
+    const sembunyi = v => { if (v && typeof v === "object") Object.values(v).forEach(sembunyi);
+      else if (typeof v === "string" && v.length > 7) console.log("::add-mask::" + v); };
+    if (process.env.GITHUB_ACTIONS) sembunyi(k);
+    fs.writeFileSync(rumah + "/.clasprc.json", JSON.stringify(k.l), { mode: 0o600 });
+    fs.writeFileSync(tetapan, "SKRIP=" + k.s + "\nDEPLOY=" + k.d + "\n", { mode: 0o600 });
+  ' "$HOME" "$TETAPAN" || gagal "Kunci automatik tidak sah. Jalankan skrip ini dengan 'auto' dalam Cloud Shell untuk mendapatkan kunci baharu."
+fi
 
 # 1. clasp dan log masuk
 command -v node >/dev/null || gagal "Node.js tiada. Jalankan skrip ini dalam Google Cloud Shell."
@@ -41,6 +63,7 @@ if [ -z "${HUB_CLASP:-}" ] && [ "$(clasp --version 2>/dev/null || true)" != "$CL
   npm install --silent --no-fund --no-audit --prefix "$RUMAH/clasp" "@google/clasp@$CLASP_VERSI" || gagal "clasp gagal dipasang."
 fi
 if ! clasp --json show-authorized-user 2>/dev/null | grep -q '"loggedIn": true'; then
+  [ -z "$KUNCI" ] || gagal "Log masuk Google sudah tamat atau dibatalkan. Jalankan skrip ini dengan 'auto' dalam Cloud Shell untuk mendapatkan kunci baharu."
   kata "" "Log masuk Google (sekali sahaja), dengan akaun pemilik skrip:"
   kata "  1. Buka pautan di bawah, pilih akaun dan tekan Allow."
   kata "  2. Browser akan memaparkan halaman 'localhost' yang gagal dibuka. Itu normal."
@@ -72,7 +95,7 @@ node -e '
 senarai() { clasp --json list-deployments 2>"$KERJA/log" || { cat "$KERJA/log" >&2; gagal "Senarai deployment tidak dapat dibaca."; }; }
 versiDeploy() { node -e '
   const d = JSON.parse(require("fs").readFileSync(0, "utf8")).find(x => x.deploymentId === process.argv[1]);
-  if (!d || !d.versionNumber) process.exit(1); console.log(d.versionNumber);' "$1"; }
+  if (!d || !d.versionNumber) process.exit(1); console.log(process.argv[2] ? d.description || "" : d.versionNumber);' "$@"; }
 SENARAI="$(senarai)"
 DEPLOY="$(baca DEPLOY)"
 if [ -z "$DEPLOY" ]; then
@@ -82,17 +105,32 @@ if [ -z "$DEPLOY" ]; then
 fi
 LAMA="$(versiDeploy "$DEPLOY" <<<"$SENARAI")" || gagal "Pautan app itu bukan milik projek ini."
 simpan DEPLOY "$DEPLOY"
+# Penerangan deployment mencatat versi sebelumnya, supaya Cloud Shell dan GitHub berkongsi maklumat yang sama
+CATATAN="$(versiDeploy "$DEPLOY" catatan <<<"$SENARAI")"
 
 pasang() {  # $1 = penerangan, $2 = nombor versi (pilihan)
   clasp update-deployment "$DEPLOY" -d "$1" ${2:+-V "$2"} >"$KERJA/log" 2>&1 || { cat "$KERJA/log" >&2; return 1; }
 }
 
+if [ "$MOD" = auto ]; then
+  [ -f "$HOME/.clasprc.json" ] || gagal "Fail log masuk tidak dijumpai."
+  kata "" "Kunci di bawah ialah RAHSIA. Ia boleh mengubah projek Apps Script dalam akaun Google anda." \
+    "Salin semua teks antara dua garisan, dan tampal HANYA sebagai secret HUB_KUNCI di GitHub." "" "----------"
+  node -e '
+    const l = JSON.parse(require("fs").readFileSync(process.argv[1], "utf8")), [s, d] = process.argv.slice(2);
+    console.log(Buffer.from(JSON.stringify({ s, d, l })).toString("base64"));' "$HOME/.clasprc.json" "$SKRIP" "$DEPLOY"
+  kata "----------" ""
+  tanya "Sudah disimpan di GitHub? Tekan Enter untuk memadam kunci dari skrin. " >/dev/null
+  printf '\033[H\033[2J\033[3J'
+  kata "✅ Selesai. App akan dikemas kini sendiri selepas PR di-merge."
+  exit 0
+fi
+
 # 3. Kembali ke versi sebelumnya
 if [ "$MOD" = balik ]; then
-  DULU="$(baca SEBELUM)"
-  [ -n "$DULU" ] || gagal "Belum ada kemas kini melalui skrip ini, jadi tiada versi untuk dikembalikan."
-  [ "$DULU" != "$LAMA" ] || gagal "App sudah menggunakan versi sebelumnya (deployment $LAMA)."
-  [ "$(tanya "Kembalikan app dari deployment $LAMA ke $DULU? Data tidak berubah. Taip ya: ")" = ya ] || gagal "Dibatalkan. Tiada apa-apa diubah."
+  DULU="$(sed -n 's/.*(sebelum: \([0-9][0-9]*\)).*/\1/p' <<<"$CATATAN")"
+  [ -n "$DULU" ] || gagal "Tiada versi sebelumnya yang direkod untuk deployment $LAMA, atau app sudah dikembalikan."
+  setuju "Kembalikan app dari deployment $LAMA ke $DULU? Data tidak berubah."
   pasang "Hub Rumah (dikembalikan)" "$DULU" || gagal "Tidak dapat dikembalikan."
   kata "" "✅ App kembali ke deployment $DULU. Muat semula app di telefon."
   exit 0
@@ -111,10 +149,9 @@ for p in Code.js:Code.gs Modul.js:Modul.gs Index.html:Index.html; do
   if sama "${p%%:*}" "$B/${p##*:}"; then kata "  ${p##*:}: sama"; else kata "  ${p##*:}: berbeza"; BEZA=1; fi
 done
 [ "$MOD" = semak ] && { kata "" "Semakan sahaja. Tiada apa-apa diubah."; exit 0; }
-SIAP="$(baca SIAP)"
-if [ "$BEZA" = 0 ] && [ "$SIAP" = "$V:$LAMA" ]; then kata "" "✅ App sudah menggunakan versi terkini."; exit 0; fi
+if [ "$BEZA" = 0 ] && [[ "$CATATAN" == "Hub Rumah $V" || "$CATATAN" == "Hub Rumah $V (sebelum:"* ]]; then kata "" "✅ App sudah menggunakan versi terkini."; exit 0; fi
 [ "$BEZA" = 1 ] || kata "" "Kod sudah sama, tetapi skrip ini belum pernah men-deploy versi ini."
-[ "$(tanya "Hantar versi $V ke app anda sekarang? Taip ya: ")" = ya ] || gagal "Dibatalkan. Tiada apa-apa diubah."
+setuju "Hantar versi $V ke app anda sekarang?"
 
 # 5. Simpan salinan, hantar dan deploy pada pautan yang sama
 SALINAN="$RUMAH/salinan/$(date +%Y%m%d-%H%M%S)"; mkdir -p "$SALINAN"; cp Code.js Modul.js Index.html appsscript.json "$SALINAN/"
@@ -130,10 +167,9 @@ if [ "$BEZA" = 1 ]; then
   done
 fi
 kata "Men-deploy…"
-pasang "Hub Rumah $V" || gagal "Kod sudah dihantar tetapi belum di-deploy. App masih menggunakan versi lama. Jalankan arahan ini sekali lagi."
+pasang "Hub Rumah $V (sebelum: $LAMA)" || gagal "Kod sudah dihantar tetapi belum di-deploy. App masih menggunakan versi lama. Jalankan arahan ini sekali lagi."
 BARU="$(senarai | versiDeploy "$DEPLOY")" || gagal "Deployment tidak dapat disahkan. Buka app dan semak versinya."
 [ "$BARU" != "$LAMA" ] || gagal "Nombor deployment tidak berubah. Buka app dan semak versinya."
-simpan SEBELUM "$LAMA"; simpan SIAP "$V:$BARU"
 kata "" "✅ Versi $V sudah dihantar (deployment $BARU). Pautan app kekal sama." \
   "Buka semula app dan semak versinya di Lagi > Sistem & sandaran." \
-  "Jika ada masalah, jalankan arahan yang sama dengan 'balik' di hujungnya."
+  "Jika ada masalah, kembalikan versi lama dengan pilihan 'balik'."

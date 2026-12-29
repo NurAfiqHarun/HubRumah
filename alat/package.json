@@ -1,0 +1,6 @@
+{
+  "name": "hub-rumah-alat",
+  "private": true,
+  "description": "clasp untuk aliran kerja kemas-kini-app. Versi dikunci supaya log masuk Google tidak didedahkan kepada pakej yang berubah.",
+  "dependencies": { "@google/clasp": "3.4.1" }
+}
