@@ -23,7 +23,7 @@
 
 // Versi fail ini. Mesti sama dengan VERSI_MODUL_ (Modul.gs) dan VERSI_UI (Index.html).
 // "Semak sistem" dalam app akan memberi amaran jika ada fail yang tertinggal versi lama.
-var VERSI_CODE_ = '2026-12-28c';
+var VERSI_CODE_ = '2026-12-29a';
 
 function prop_(k) {
   var v = (PropertiesService.getScriptProperties().getProperty(k) || '').trim();
@@ -196,6 +196,8 @@ function parseDateTime_(ds, ts) {
 // Spreadsheet & Sheet disimpan sementara sepanjang satu pelaksanaan (elak openById berulang = lebih laju)
 var SS_CACHE_ = null;
 var SHEET_CACHE_ = {};
+var SS_TZ_ = '';   // zon masa Spreadsheet: ditanya sekali sahaja bagi setiap larian
+function ssTz_() { return SS_TZ_ || (SS_TZ_ = getSS_().getSpreadsheetTimeZone()); }
 
 function getSS_() {
   if (SS_CACHE_) return SS_CACHE_;
@@ -279,11 +281,17 @@ var ROWS_CACHE_ = {};
 function readRows_(cfg) {
   var useCache = LOCK_DEPTH_ === 0, ck = cfg.name + '|' + cfg.headers.length;
   if (useCache && ROWS_CACHE_[ck]) return ROWS_CACHE_[ck].map(function (r) { return r.slice(); });
-  var sh = getSheet_(cfg);
-  var last = sh.getLastRow();
-  var rows = last < 2 ? [] : sh.getRange(2, 1, last - 1, cfg.headers.length).getValues().filter(function (r) {
-    return String(r[0]).trim() !== '';
-  });
+  // Laluan laju: baca seluruh sheet dengan satu panggilan (setiap panggilan ke Sheets mengambil masa).
+  // Sheet yang belum wujud, kosong atau kekurangan lajur melalui getSheet_, yang mencipta dan membaikinya.
+  var n = cfg.headers.length, sh = SHEET_CACHE_[cfg.name] || getSS_().getSheetByName(cfg.name);
+  var v = sh ? sh.getDataRange().getValues() : null;
+  if (v && v[0].length >= n) { SHEET_CACHE_[cfg.name] = sh; v.shift(); }
+  else {
+    sh = getSheet_(cfg);
+    var last = sh.getLastRow();
+    v = last < 2 ? [] : sh.getRange(2, 1, last - 1, n).getValues();
+  }
+  var rows = v.filter(function (r) { return String(r[0]).trim() !== ''; }).map(function (r) { return r.length > n ? r.slice(0, n) : r; });
   if (useCache) ROWS_CACHE_[ck] = rows.map(function (r) { return r.slice(); });
   return rows;
 }
@@ -320,7 +328,7 @@ function deleteById_(cfg, id) {
 // Jalankan SEKALI untuk Sheet sedia ada: tukar lajur tarikh kepada teks YYYY-MM-DD tanpa merosakkan data.
 function fixSheetFormats() {
   if (!fromTriggerOrEditor_()) return { success: false, message: 'Hanya dari editor.' };
-  var zone = getSS_().getSpreadsheetTimeZone();
+  var zone = ssTz_();
   ['bahan', 'sayur', 'kering', 'makanan', 'anak', 'wishlist'].forEach(function (k) {
     var cfg = SHEETS_[k];
     var sh = getSheet_(cfg);
@@ -340,7 +348,7 @@ function fixSheetFormats() {
 // ==========================================
 
 function invFetch_(cfg) {
-  var zone = getSS_().getSpreadsheetTimeZone();
+  var zone = ssTz_();
   return readRows_(cfg).map(function (r) {
     var q = Number(r[2]);
     return {
@@ -366,7 +374,7 @@ function imgKey_(img) { return img.length + ':' + img.substring(img.length - 24)
 function fetchWishlist(known) {
   return api_(function () {
     known = (known && typeof known === 'object') ? known : {};
-    var zone = getSS_().getSpreadsheetTimeZone();
+    var zone = ssTz_();
     var data = readRows_(SHEETS_.wishlist).map(function (r) {
       var id = String(r[0]), img = String(r[5] || ''), o = {
         id: id, item: String(r[1]), category: String(r[2]), type: String(r[3]),
