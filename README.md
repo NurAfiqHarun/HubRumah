@@ -169,11 +169,27 @@ Bot ini adalah pilihan. Cipta bot melalui [@BotFather](https://t.me/BotFather), 
 
 Bot menyemak mesej setiap minit, jadi jawapan mungkin mengambil masa sehingga seminit. Bot juga boleh menghantar peringatan acara, tugasan yang belum siap, barang sekolah untuk esok, amaran bajet dan perubahan terkini ke group.
 
+### Notifikasi bank
+
+Telefon boleh menghantar notifikasi TNG eWallet, Bank Islam dan Maybank ke Hub Rumah. Bot membaca jumlah, nama dan jenis transaksi. Transaksi yang jelas direkod terus, dan bot menghantar makluman dengan butang **Batal rekod** serta tukar kategori. Bot bertanya dahulu jika teks tidak jelas, jumlah melebihi RM500, transaksi mungkin bil, gaji atau pindahan sendiri, atau rekod yang sama sudah ada. Matikan **Rekod terus tanpa bertanya** jika mahu ditanya setiap kali.
+
+1. Sambung Telegram anda, kemudian tekan **Hidupkan** di bawah **Notifikasi bank** dalam Lagi > Bot Telegram & notifikasi.
+2. Tekan **Uji pautan**. Akses web app mesti **Anyone**.
+3. Tekan **Salin pautan** bagi setiap bank dan ikut arahan pemasangan dalam kad itu.
+
+| Telefon | Keperluan |
+| --- | --- |
+| iPhone | iOS 27 atau lebih baharu, dengan app Shortcuts |
+| Android | App MacroDroid dengan akses notifikasi |
+
+Tambah nilai TNG dan pindahan antara akaun sendiri dikendalikan sebagai **Pindahan** supaya tidak dikira sebagai belanja. Bagi pindahan ke akaun sendiri, bot bertanya akaun destinasi sekali dan mengingati pilihan itu. Format mesej setiap bank boleh berubah, jadi semak makluman bot dari semasa ke semasa.
+
 ## Keselamatan dan privasi
 
 - Setiap permintaan data disemak di pelayan dengan sesi PIN. Hanya fungsi dalam senarai putih boleh dipanggil.
 - PIN disimpan sebagai hash. Lima PIN salah berturut-turut mengunci log masuk selama 15 minit, dan 15 kali salah dalam sehari menguncinya selama 24 jam. Pemilik dimaklumkan melalui e-mel.
 - Sesi kekal selama 30 hari bagi setiap peranti dan boleh ditamatkan dalam Lagi > PIN & peranti.
+- Pautan notifikasi bank mengandungi kunci rahsia bagi setiap orang. Sesiapa yang memilikinya boleh menambah rekod sehingga RM500 setiap satu, tetapi tidak boleh membaca data. Setiap rekod dimaklumkan di Telegram, dan pautan boleh ditukar pada bila-bila masa. Teks penuh notifikasi tidak disimpan, dan mesej TAC atau OTP dibuang. Jika jumlah RM tidak dijumpai, permulaan teks terakhir dipaparkan dalam app dengan nombor ditutup.
 - Fail yang dimuat naik kekal peribadi dalam Google Drive anda, kecuali folder dokumen yang anda kongsi melalui `DOCS_SHARE_WITH`.
 - Suami dan Isteri boleh melihat semua transaksi masing-masing. App ini tidak menyediakan rekod peribadi antara pasangan.
 - Sesiapa yang mempunyai pautan `/exec` boleh membuka skrin PIN. Kongsi pautan itu dengan keluarga sahaja.
@@ -210,6 +226,7 @@ Gantikan ketiga-tiga fail bersama-sama. App memberi amaran jika versinya tidak s
 | Imbasan resit gagal | Pastikan Drive API v3 ditambah dalam Services |
 | Tarikh tersasar sehari | Samakan zon masa skrip, Sheet dan Calendar |
 | Halaman PWA kosong | Semak `ALLOW_EMBED` = `1`, akses **Anyone** dan pautan berakhir dengan `/exec` |
+| Notifikasi bank tidak sampai | Tekan **Uji pautan**, kemudian semak **Notifikasi terakhir** dalam kad Bot Telegram |
 | Ringkasan harian atau bot tidak berjalan | Jalankan `setupDailyReminder` atau `telegramSetupEditor` dari editor dan beri kebenaran |
 
 ## Panduan untuk pembangun
