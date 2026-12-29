@@ -94,6 +94,7 @@ flowchart LR
 | `Code.gs` | Teras pelayan: PIN dan sesi, kunci penulisan, bacaan Sheet, kalendar, wishlist dan OCR |
 | `Modul.gs` | Semua modul lain: bajet, dapur, tugasan, cukai, kesihatan, Telegram, sandaran dan sebagainya |
 | `Index.html` | Keseluruhan antara muka: HTML, CSS dan JavaScript |
+| `alat/kemas-kini.sh` | Menghantar versi baharu ke Apps Script dari Google Cloud Shell |
 | `docs/` | Halaman PWA di GitHub Pages untuk memasang app pada skrin penuh |
 
 Tab dalam Google Sheets dan kebanyakan folder Drive dicipta secara automatik apabila mula digunakan.
@@ -210,12 +211,34 @@ App berhubung dengan perkhidmatan luar ini apabila ciri berkaitan digunakan: JAK
 
 ## Kemas kini versi
 
-1. Buat sandaran dalam Lagi > Sistem & sandaran.
-2. Gantikan kandungan ketiga-tiga fail dalam Apps Script dan simpan.
-3. Pilih **Deploy > Manage deployments > ikon pensel > New version > Deploy**. Pautan app kekal sama.
-4. Pastikan nombor versi dalam Lagi > Sistem & sandaran sudah berubah, kemudian tekan **Semak sistem**.
+Buat sandaran dahulu dalam Lagi > Sistem & sandaran, kemudian pilih satu cara.
+
+### Dengan satu arahan (dalam browser)
+
+Persediaan sekali sahaja: hidupkan **Google Apps Script API** di [tetapan Apps Script](https://script.google.com/home/usersettings), dan sediakan Script ID (Project Settings > IDs) serta pautan `/exec` app anda.
+
+1. Buka [Google Cloud Shell](https://shell.cloud.google.com) dengan akaun Google pemilik skrip.
+2. Tampal arahan ini dan tekan Enter:
+
+   ```bash
+   bash <(curl -fsSL https://raw.githubusercontent.com/NurAfiqHarun/HubRumah/HEAD/alat/kemas-kini.sh)
+   ```
+
+3. Kali pertama, ikut arahan log masuk dan masukkan Script ID serta pautan app. Selepas itu semuanya diingati.
+4. Taip `ya` untuk menghantar versi yang dipaparkan.
+
+Skrip mengambil tiga fail dari branch utama repo ini, menyemaknya, menyimpan salinan kod lama, kemudian men-deploy pada pautan yang sama. Tambah `semak` di hujung arahan untuk membandingkan sahaja, atau `balik` untuk kembali kepada versi sebelumnya.
+
+Log masuk, Script ID dan pautan app disimpan dalam folder `~/.hubrumah` dan fail `~/.clasprc.json` di Cloud Shell anda, bukan dalam repo. Google memadam folder itu selepas 120 hari tidak digunakan. Jika itu berlaku, buat persediaan sekali lagi. Jangan kongsi `~/.clasprc.json`.
+
+### Dengan menampal fail
+
+1. Gantikan kandungan ketiga-tiga fail dalam Apps Script dan simpan.
+2. Pilih **Deploy > Manage deployments > ikon pensel > New version > Deploy**. Pautan app kekal sama.
 
 Gantikan ketiga-tiga fail bersama-sama. App memberi amaran jika versinya tidak sama.
+
+Selepas kemas kini, pastikan nombor versi dalam Lagi > Sistem & sandaran sudah berubah, kemudian tekan **Semak sistem**.
 
 ## Penyelesaian masalah
 
