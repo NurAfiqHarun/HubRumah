@@ -23,7 +23,7 @@
 
 // Versi fail ini. Mesti sama dengan VERSI_MODUL_ (Modul.gs) dan VERSI_UI (Index.html).
 // "Semak sistem" dalam app akan memberi amaran jika ada fail yang tertinggal versi lama.
-var VERSI_CODE_ = '2026-12-30c';
+var VERSI_CODE_ = '2026-12-30d';
 
 function prop_(k) {
   var v = (PropertiesService.getScriptProperties().getProperty(k) || '').trim();
@@ -533,7 +533,7 @@ function fetchEvents(targetOwner, startStr, endStr) {
         if (en >= sk && o.date <= ek) sek.push({ start: o.date, end: en, title: o.title, child: o.child });
       });
     } catch (eS) {}
-    return { success: true, events: r.events, holidays: cuti, schoolBreaks: sek, warnings: r.warnings.concat(tzWarnings_()) };
+    return { success: true, events: r.events, holidays: cuti, cutiNegeri: (cutiInfo_(cutiKod_()) || ['', ''])[1], schoolBreaks: sek, warnings: r.warnings.concat(tzWarnings_()) };
   });
 }
 
@@ -929,34 +929,146 @@ function acaraRecurrence_(p) {
   return rec;
 }
 
-// ---------- CUTI UMUM (kalendar awam Google "Holidays in Malaysia"), ditapis ikut negeri zon solat ----------
+// ---------- CUTI UMUM IKUT NEGERI ----------
+// Tahun dalam CUTI_JADUAL_ dibaca daripada jadual itu. Tahun lain daripada kalendar awam Google "Holidays in Malaysia".
+// Negeri: pilihan dalam Kalendar (CUTI_NEGERI). Jika belum dipilih, negeri zon solat digunakan. Tanpa negeri, hanya cuti semua negeri.
 var CUTI_CAL_ID_ = 'en.malaysia#holiday@group.v.calendar.google.com';
-var CUTI_NEGERI_ = { 'Johor': ['johor'], 'Kedah': ['kedah'], 'Kelantan': ['kelantan'], 'Melaka': ['melaka', 'malacca'], 'Negeri Sembilan': ['negeri sembilan'],
-  'Pahang': ['pahang'], 'Perak': ['perak'], 'Perlis': ['perlis'], 'Pulau Pinang': ['penang', 'pulau pinang'], 'Sabah': ['sabah'], 'Sarawak': ['sarawak'],
-  'Selangor': ['selangor'], 'Terengganu': ['terengganu'], 'WLY01': ['kuala lumpur', 'putrajaya'], 'WLY02': ['labuan'] };
+// [kod, nama, perkataan dalam kalendar Google]
+var CUTI_NEGERI_ = [['JHR', 'Johor', ['johor']], ['KDH', 'Kedah', ['kedah']], ['KTN', 'Kelantan', ['kelantan']], ['MLK', 'Melaka', ['melaka', 'malacca']],
+  ['NGS', 'Negeri Sembilan', ['negeri sembilan']], ['PHG', 'Pahang', ['pahang']], ['PRK', 'Perak', ['perak']], ['PLS', 'Perlis', ['perlis']],
+  ['PNG', 'Pulau Pinang', ['penang', 'pulau pinang']], ['SBH', 'Sabah', ['sabah']], ['SWK', 'Sarawak', ['sarawak']], ['SGR', 'Selangor', ['selangor']],
+  ['TRG', 'Terengganu', ['terengganu']], ['WLY01', 'Kuala Lumpur & Putrajaya', ['kuala lumpur', 'putrajaya']], ['WLY02', 'Labuan', ['labuan']]];
+// [bulan-hari, nama, negeri ('*' = semua, '-KOD' = semua kecuali), tanda]. Tanda: g = cuti ganti, u = tarikh mungkin berubah.
+// Tarikh 2027: Jadual Hari Kelepasan Am 2027, Jabatan Perdana Menteri (kabinet.gov.my/storage/2026/08/HKA_2027.pdf).
+// Cuti ganti tiada dalam jadual itu: dikira daripada cuti yang jatuh pada Ahad, bagi negeri yang berehat hari Ahad.
+var CUTI_JADUAL_ = { 2027: [
+  ['01-01', 'Tahun Baharu', '-JHR -KDH -KTN -PLS -TRG'],
+  ['01-06', 'Israk dan Mikraj', 'KDH NGS PLS TRG'],
+  ['01-14', 'Hari Keputeraan Yang di-Pertuan Besar Negeri Sembilan', 'NGS'],
+  ['01-22', 'Hari Thaipusam', 'JHR NGS PRK PNG SGR WLY01'],
+  ['02-01', 'Hari Wilayah Persekutuan', 'WLY01 WLY02'],
+  ['02-06', 'Tahun Baharu Cina', '*'],
+  ['02-07', 'Tahun Baharu Cina (hari kedua)', '*'],
+  ['02-08', 'Awal Ramadan', 'JHR KDH', 'u'],
+  ['02-08', 'Cuti ganti Tahun Baharu Cina', '-JHR -KDH -KTN -TRG', 'g'],
+  ['02-09', 'Cuti ganti Tahun Baharu Cina', 'JHR', 'g'],
+  ['02-20', 'Hari Pengisytiharan Tarikh Kemerdekaan', 'MLK'],
+  ['02-24', 'Hari Nuzul Al-Quran', 'KTN PHG PRK PLS PNG SGR TRG WLY01 WLY02'],
+  ['03-04', 'Hari Ulang Tahun Pertabalan Sultan Terengganu', 'TRG'],
+  ['03-10', 'Hari Raya Aidilfitri', '*', 'u'],
+  ['03-11', 'Hari Raya Aidilfitri (hari kedua)', '*', 'u'],
+  ['03-12', 'Hari Raya Aidilfitri (hari ketiga)', 'MLK', 'u'],
+  ['03-23', 'Hari Keputeraan Sultan Johor', 'JHR'],
+  ['03-26', 'Good Friday', 'SBH SWK'],
+  ['03-30', 'Hari Jadi Yang di-Pertua Negeri Sabah', 'SBH'],
+  ['04-26', 'Hari Keputeraan Sultan Terengganu', 'TRG'],
+  ['05-01', 'Hari Pekerja', '*'],
+  ['05-16', 'Hari Arafah', 'KTN TRG', 'u'],
+  ['05-17', 'Hari Raya Aidiladha', '*', 'u'],
+  ['05-17', 'Hari Keputeraan Raja Perlis', 'PLS'],
+  ['05-18', 'Hari Raya Aidiladha (hari kedua)', 'KDH KTN PLS TRG', 'u'],
+  ['05-20', 'Hari Wesak', '*'],
+  ['05-22', 'Hari Hol Sultan Ahmad Shah', 'PHG'],
+  ['05-30', 'Pesta Kaamatan', 'SBH WLY02'],
+  ['05-31', 'Pesta Kaamatan (hari kedua)', 'SBH WLY02'],
+  ['06-01', 'Hari Gawai Dayak', 'SWK'],
+  ['06-01', 'Cuti ganti Pesta Kaamatan', 'SBH WLY02', 'g'],
+  ['06-02', 'Hari Gawai Dayak (hari kedua)', 'SWK'],
+  ['06-06', 'Awal Muharam', '*'],
+  ['06-07', 'Hari Keputeraan Yang di-Pertuan Agong', '*'],
+  ['06-08', 'Cuti ganti Awal Muharam', '-KDH -KTN -TRG', 'g'],
+  ['06-20', 'Hari Keputeraan Sultan Kedah', 'KDH'],
+  ['07-07', 'Hari Tapak Warisan Dunia George Town', 'PNG'],
+  ['07-10', 'Hari Jadi Yang di-Pertua Negeri Pulau Pinang', 'PNG'],
+  ['07-11', 'Hari Hol Almarhum Sultan Iskandar', 'JHR'],
+  ['07-12', 'Cuti ganti Hari Hol Almarhum Sultan Iskandar', 'JHR', 'g'],
+  ['07-22', 'Hari Kemerdekaan Sarawak', 'SWK'],
+  ['07-30', 'Hari Keputeraan Sultan Pahang', 'PHG'],
+  ['08-15', 'Maulidur Rasul', '*'],
+  ['08-16', 'Cuti ganti Maulidur Rasul', '-KDH -KTN -TRG', 'g'],
+  ['08-24', 'Hari Jadi Yang di-Pertua Negeri Melaka', 'MLK'],
+  ['08-31', 'Hari Kebangsaan', '*'],
+  ['09-16', 'Hari Malaysia', '*'],
+  ['09-29', 'Hari Keputeraan Sultan Kelantan', 'KTN'],
+  ['09-30', 'Hari Keputeraan Sultan Kelantan (hari kedua)', 'KTN'],
+  ['10-09', 'Hari Jadi Yang di-Pertua Negeri Sarawak', 'SWK'],
+  ['10-28', 'Hari Deepavali', '-SWK', 'u'],
+  ['11-05', 'Hari Keputeraan Sultan Perak', 'PRK'],
+  ['12-11', 'Hari Keputeraan Sultan Selangor', 'SGR'],
+  ['12-24', 'Christmas Eve', 'SBH'],
+  ['12-25', 'Hari Krismas', '*'],
+  ['12-26', 'Israk dan Mikraj', 'KDH NGS PLS TRG'],
+  ['12-27', 'Cuti ganti Israk dan Mikraj', 'NGS PLS', 'g']
+] };
 function cutiCal_() {
   var c = null;
   try { c = CalendarApp.getCalendarById(CUTI_CAL_ID_); } catch (e) {}
   if (!c) { try { c = CalendarApp.subscribeToCalendar(CUTI_CAL_ID_, { hidden: true, selected: false }); } catch (e2) { throw new Error('Kalendar cuti umum Google tidak dapat dilanggan.'); } }
   return c;
 }
-function cutiUmum_(start, end) {
-  var zone = prop_('SOLAT_ZONE') || '', zi = typeof zoneInfo_ === 'function' ? zoneInfo_(zone) : null;
-  var keys = zi ? (zi[1] === 'Wilayah Persekutuan' ? CUTI_NEGERI_[zone.substring(0, 5)] || CUTI_NEGERI_.WLY01 : CUTI_NEGERI_[zi[1]]) : null;
-  var ck = 'CUTI|' + fmt_(start, 'yyyyMMdd') + '|' + fmt_(end, 'yyyyMMdd') + '|' + zone, cache = CacheService.getScriptCache(), hit = cache.get(ck);
+function cutiInfo_(kod) { return CUTI_NEGERI_.filter(function (n) { return n[0] === kod; })[0] || null; }
+function cutiKod_() {
+  var k = prop_('CUTI_NEGERI'); if (cutiInfo_(k)) return k;
+  var z = prop_('SOLAT_ZONE') || ''; k = z.substring(0, 3) === 'WLY' ? z : z.substring(0, 3);
+  return cutiInfo_(k) ? k : '';
+}
+function cutiKena_(negeri, kod) {
+  if (negeri === '*') return true;
+  if (!kod) return false;
+  var a = negeri.split(' ');
+  return negeri.charAt(0) === '-' ? a.indexOf('-' + kod) < 0 : a.indexOf(kod) > -1;
+}
+// Cuti bagi satu negeri dalam [start, end). type: semua (kelepasan persekutuan, termasuk Deepavali) | negeri | ganti
+function cutiUmum_(start, end, kodPilih) {
+  var kod = kodPilih === undefined ? cutiKod_() : kodPilih, info = cutiInfo_(kod);
+  var ck = 'CUTI2|' + VERSI_CODE_ + '|' + start.getTime() + '|' + end.getTime() + '|' + kod, cache = CacheService.getScriptCache(), hit = cache.get(ck);
   if (hit) return JSON.parse(hit);
-  var out = [], seen = {};
-  cutiCal_().getEvents(start, end).forEach(function (e) {
-    var t = e.getTitle() || '', d = String(e.getDescription() || '').toLowerCase();
-    if (/observance/.test(d)) return;
-    var reg = (d.match(/holiday in ([^\n.]+)/) || [])[1] || (t.match(/\(([^)]+)\)\s*$/) || [])[1] || '';
-    if (reg && keys && !keys.some(function (k) { return reg.toLowerCase().indexOf(k) > -1; })) return;
-    var k = fmt_(e.getStartTime(), 'yyyy-MM-dd'), name = t.replace(/\s*\([^)]*\)\s*$/, '');
-    if (seen[k + name]) return; seen[k + name] = 1;
-    out.push({ date: k, name: name, state: reg && !keys ? reg : '' });
-  });
+  var out = [], seen = {}, ralat = null;
+  for (var y = start.getFullYear(); y <= end.getFullYear(); y++) {
+    var a = new Date(Math.max(start.getTime(), new Date(y, 0, 1).getTime())), b = new Date(Math.min(end.getTime(), new Date(y + 1, 0, 1).getTime()));
+    if (a >= b) continue;
+    if (CUTI_JADUAL_[y]) {
+      CUTI_JADUAL_[y].forEach(function (r) {
+        var k = y + '-' + r[0], t = parseDateKey_(k), f = r[3] || '';
+        if (k < fmt_(a, 'yyyy-MM-dd') || t >= b || !cutiKena_(r[2], kod)) return;
+        out.push({ date: k, name: r[1], type: f === 'g' ? 'ganti' : /^(\*|-SWK)$/.test(r[2]) ? 'semua' : 'negeri', ubah: f === 'u' });
+      });
+      continue;
+    }
+    var acara = []; try { acara = cutiCal_().getEvents(a, b); } catch (eG) { ralat = eG; }
+    acara.forEach(function (e) {
+      var t = e.getTitle() || '', d = String(e.getDescription() || '').toLowerCase();
+      if (/observance/.test(d)) return;
+      var k = fmt_(e.getStartTime(), 'yyyy-MM-dd'), name = t.replace(/\s*\([^)]*\)\s*$/, '');
+      if (CUTI_JADUAL_[k.substring(0, 4)]) return;
+      var reg = (d.match(/holiday in ([^\n.]+)/) || [])[1] || (t.match(/\(([^)]+)\)\s*$/) || [])[1] || '';
+      if (reg && !(info && info[2].some(function (w) { return reg.toLowerCase().indexOf(w) > -1; }))) return;
+      if (seen[k + name]) return; seen[k + name] = 1;
+      out.push({ date: k, name: name, type: reg ? 'negeri' : 'semua', ubah: false });
+    });
+  }
+  if (ralat && !out.length) throw ralat;
+  out.sort(function (p, q) { return p.date < q.date ? -1 : p.date > q.date ? 1 : 0; });
+  if (ralat) { console.error('cuti Google', ralat); return out; }   // jadual tetap dipapar; cuba Google semula pada bacaan berikutnya
   try { cache.put(ck, JSON.stringify(out), 21600); } catch (e3) {}
   return out;
+}
+function cutiSenarai(kod, tahun) {
+  return api_(function () {
+    kod = String(kod || '') || cutiKod_(); tahun = Math.round(Number(tahun));
+    if (kod && !cutiInfo_(kod)) throw new Error('Negeri tidak sah.');
+    if (!(tahun >= 2020 && tahun <= 2100)) throw new Error('Tahun tidak sah.');
+    return { success: true, kod: kod, guna: cutiKod_(), tahun: tahun, rasmi: !!CUTI_JADUAL_[tahun],
+             negeri: CUTI_NEGERI_.map(function (n) { return { kod: n[0], nama: n[1] }; }),
+             rows: kod ? cutiUmum_(new Date(tahun, 0, 1), new Date(tahun + 1, 0, 1), kod) : [] };
+  });
+}
+function setCutiNegeri(kod) {
+  return write_(function () {
+    if (!cutiInfo_(String(kod || ''))) throw new Error('Negeri tidak sah.');
+    PropertiesService.getScriptProperties().setProperty('CUTI_NEGERI', String(kod));
+    return { success: true };
+  });
 }
 
 function addSharedEvent(p) {
@@ -1426,6 +1538,7 @@ function logout(token) {
 // terbina JavaScript seperti eval, ditolak. Fungsi pelayan baharu yang dipanggil oleh Index.html MESTI ditambah di sini.
 var RPC_ALLOW_ = {};
 [
+  'cutiSenarai setCutiNegeri',
   'cukaiData cukaiTanda cukaiKumpul laporanTahun dapurLuput dapurTroli pukalData',
   'sampahSenarai sampahPulih',
   'notifData notifKunci notifUji',
