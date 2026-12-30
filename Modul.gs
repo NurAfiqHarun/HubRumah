@@ -20,7 +20,7 @@
  * Lajur Sheet mengikut susunan medan; menyisip di tengah akan menyebabkan data lama tersalah lajur.
  */
 
-var VERSI_MODUL_ = '2026-12-29b';   // mesti sama dengan VERSI_CODE_ (Code.gs) dan VERSI_UI (Index.html)
+var VERSI_MODUL_ = '2026-12-30a';   // mesti sama dengan VERSI_CODE_ (Code.gs) dan VERSI_UI (Index.html)
 
 var EXP_CATS_ = ['Dapur', 'Anak', 'Bil', 'Kenderaan', 'Rumah', 'Makan Luar', 'Kesihatan', 'Pendidikan', 'Lain-lain'];
 var DAYS_MY_ = ['Isnin', 'Selasa', 'Rabu', 'Khamis', 'Jumaat', 'Sabtu', 'Ahad'];
@@ -2007,6 +2007,7 @@ function laporanTick_() {
 
 // Q3: Telegram /b 12.50 nasi lemak  dan  /resit (gambar)
 var MAKAN_RE_ = /nasi|mee|mi goreng|roti canai|roti|teh|kopi|makan|lunch|dinner|sarapan|breakfast|tengah hari|minum|kuih|burger|ayam goreng|satay|bihun|laksa|kfc|mcd|starbucks|zus|tealive|grabfood|foodpanda/i;
+var MINYAK_RE_ = /petrol|minyak kereta|ron ?9|diesel|\btol\b|parking/i;
 function tgTekaKat_(note) {
   var n = String(note || '').toLowerCase().trim(), cats = {};
   modRows_('kategori').forEach(function (k) { if (k.kind !== 'Pendapatan') cats[k.name] = 1; });
@@ -2014,7 +2015,7 @@ function tgTekaKat_(note) {
     var hist = modRows_('belanja').filter(function (t) { return txType_(t) === 'Perbelanjaan' && String(t.note || '').toLowerCase().trim() === n && cats[t.category]; });
     if (hist.length) return hist[hist.length - 1].category;
   }
-  var g = MAKAN_RE_.test(n) ? 'Makan Luar' : /petrol|minyak kereta|ron ?9|diesel|\btol\b|parking/.test(n) ? (cats['Minyak & Tol'] ? 'Minyak & Tol' : 'Kenderaan') : guessCategory_(n);
+  var g = MAKAN_RE_.test(n) ? 'Makan Luar' : MINYAK_RE_.test(n) ? (cats['Minyak & Tol'] ? 'Minyak & Tol' : 'Kenderaan') : guessCategory_(n);
   return cats[g] ? g : (cats['Lain-lain'] ? 'Lain-lain' : Object.keys(cats)[0] || 'Lain-lain');
 }
 function tgKatButtons_(txId, current) {
@@ -2030,36 +2031,93 @@ function tgKatButtons_(txId, current) {
   rows.push([{ text: '🗑️ Batal rekod', callback_data: 'bx:' + txId }]);
   return rows;
 }
+// Jumlah dalam mesej biasa. "1,200" ialah seribu dua ratus, "12,50" ialah dua belas ringgit lima puluh sen.
+var TG_NUM_ = '(?:\\d{1,3}(?:,\\d{3})+(?:\\.\\d{1,2})?|\\d+(?:[.,]\\d{1,2})?)(?![\\d.,]*\\d)';
+var TG_UNIT_ = /^(?:am|pm|pg|ptg|pagi|petang|tengah ?hari|malam|jam|minit|hari|hb|minggu|bulan|tahun|jan|feb|mac|mar|apr|mei|may|jun|jul|ogo|aug|sep|okt|oct|nov|dis|dec|januari|februari|april|julai|ogos|september|oktober|november|disember|km|kg|g|gram|ml|l|liter|ekor|biji|pek|paket|peket|botol|tin|kotak|keping|helai|orang|batang|bungkus|ikat|papan|gelas|cawan|pinggan|set|unit|org|kali|x|%)(?![a-z])/i;
+var TG_BUKAN_BELANJA_ = /\b(?:gaji|elaun|bonus|pendapatan|pindah(?:kan)?|transfer|simpanan)\b/i;
+function tgNilai_(x) { return r2_(Number(/,\d{3}/.test(x) ? x.replace(/,/g, '') : x.replace(',', '.'))); }
+// "12.50 nasi lemak", "rm5 parking", "nasi lemak 12.50" -> { amt, note, pasti }. null jika bukan belanja.
+// pasti = false: ada kemungkinan nombor itu bukan harga, jadi bot bertanya dahulu.
+function tgJumlah_(s) {
+  var t = String(s || '').trim();
+  if (!t || t.length > 120 || /\n/.test(t)) return null;
+  var m = t.match(new RegExp('^(rm\\s*)?(' + TG_NUM_ + ')(\\s*(?:ringgit|rm)(?![a-z]))?(?:\\s+(.*))?$', 'i')), akhir = false, rm, num, note;
+  // "99 speedmart 45.20", "7 eleven rm8": nombor di hadapan ialah nama kedai, harga di belakang
+  if (m && !m[1] && !m[3] && !/[.,]/.test(m[2]) && new RegExp('\\s(?:rm\\s*' + TG_NUM_ + '|\\d+[.,]\\d{2})$', 'i').test(m[4] || '')) m = null;
+  if (m) { rm = !!(m[1] || m[3]); num = m[2]; note = (m[4] || '').trim(); }
+  else {
+    m = t.match(new RegExp('^(.*?\\S)\\s+(rm\\s*)?(' + TG_NUM_ + ')(\\s*(?:ringgit|rm))?$', 'i'));
+    if (!m) return null;
+    akhir = true; note = m[1].trim(); rm = !!(m[2] || m[4]); num = m[3];
+  }
+  var sen = /[.,]\d{1,2}$/.test(num), amt = tgNilai_(num);
+  if (!(amt > 0) || amt > 100000 || (!sen && /^0/.test(num))) return null;
+  if (!rm && !akhir && TG_UNIT_.test(note)) return null;                          // 10 pagi klinik, 2 ekor ayam
+  if (!rm && akhir && /(?:pukul|jam|bilik|nombor|no\.?|tingkat|lot|unit|bab|tarikh|pada|darjah|tahun)$/i.test(note)) return null;   // jumpa ali pukul 5
+  if (!rm && !sen && (!/[a-z]/i.test(note) || akhir && amt >= 1900 && amt <= 2100)) return null;
+  if (TG_BUKAN_BELANJA_.test(note)) return null;
+  return { amt: amt, note: str_(note.replace(/\s+/g, ' '), 120), pasti: !!note && amt <= 500 && (rm || sen || !akhir) && !/rm\s*\d|\d[.,]\d{2}(?!\d)/i.test(note) };
+}
+// Belanja sama jumlah yang sudah ada, contohnya daripada notifikasi bank
+function tgSama_(who, amt, dkey, hari) {
+  var dari = addDays_(dkey, -hari), hingga = addDays_(dkey, hari);
+  return modRows_('belanja').filter(function (t) { return txType_(t) === 'Perbelanjaan' && r2_(t.amount) === r2_(amt) && t.date >= dari && t.date <= hingga && (!t.who || t.who === who); }).pop() || null;
+}
 function tgBelanja_(chatId, who, arg, inGroup) {
   if (inGroup) return tgSend_(chatId, 'Untuk merekod belanja, guna sembang peribadi dengan bot.');
-  var m = String(arg || '').match(/(?:rm\s*)?(\d+(?:[.,]\d{1,2})?)/i);
+  var m = String(arg || '').match(new RegExp('(?:rm\\s*)?(' + TG_NUM_ + ')', 'i'));
   if (!m) return tgSend_(chatId, 'Contoh: /b 12.50 nasi lemak');
-  var amt = Number(m[1].replace(',', '.')), note = str_(String(arg).replace(m[0], '').replace(/\s+/g, ' ').trim(), 120);
+  var amt = tgNilai_(m[1]), note = str_(String(arg).replace(m[0], '').replace(/\s+/g, ' ').trim(), 120);
   if (!(amt > 0) || amt > 100000) return tgSend_(chatId, 'Jumlah tidak sah. Contoh: /b 12.50 nasi lemak');
-  var cat = tgTekaKat_(note), acc = defaultAccount_(who), accName = (modFindObj_('akaun', acc) || {}).name || '';
+  return tgRekod_(chatId, who, amt, note);
+}
+function tgRekod_(chatId, who, amt, note) {
+  var cat = tgTekaKat_(note), acc = defaultAccount_(who), accName = (modFindObj_('akaun', acc) || {}).name || '', sama = tgSama_(who, amt, todayKey_(), 0);
   var r = txnSave({ type: 'Perbelanjaan', amount: amt, category: cat, note: note || cat, date: todayKey_(), account: acc, who: who });
   if (!r || r.success === false) return tgSend_(chatId, 'Gagal merekod: ' + (r && r.message || ''));
-  return tgApi_('sendMessage', { chat_id: chatId, text: '✅ RM ' + amt.toFixed(2) + ' · ' + cat + (note ? ' · ' + note : '') + (accName ? ' · ' + accName : '') + '\nKategori salah? Tekan untuk tukar:',
+  return tgApi_('sendMessage', { chat_id: chatId, text: '✅ RM ' + amt.toFixed(2) + ' · ' + cat + (note ? ' · ' + note : '') + (accName ? ' · ' + accName : '') +
+    (sama ? '\n⚠️ Hari ini sudah ada RM ' + amt.toFixed(2) + ' · ' + (sama.note || sama.category) + '. Jika sama, tekan Batal rekod.' : '') + '\nKategori salah? Tekan untuk tukar:',
     reply_markup: { inline_keyboard: tgKatButtons_(r.id, cat) } });
 }
-function tgResit_(chatId, who, inGroup) {
+// Tawaran yang direkod hanya selepas butang ditekan (callback rr / ra / rn)
+function tgTawar_(chatId, who, o, tajuk) {
+  var key = Utilities.getUuid().replace(/-/g, '').substring(0, 12), cat = tgTekaKat_(o.note), hari = o.date || todayKey_();
+  var sama = tgSama_(who, o.total, hari, 2), lampir = !!(sama && o.url && !sama.receipt);
+  CacheService.getScriptCache().put('rs:' + key, JSON.stringify({ total: o.total, store: str_(o.note, 60), date: hari, cat: cat, url: o.url || '', who: who, sama: lampir ? sama.id : '' }), 21600);
+  var kb = [[{ text: sama ? '➕ Rekod baharu' : '✅ Rekod', callback_data: 'rr:' + key }, { text: 'Batal', callback_data: 'rn:' + key }]];
+  if (lampir) kb.unshift([{ text: '📎 Lampir pada rekod itu', callback_data: 'ra:' + key }]);
+  return tgApi_('sendMessage', { chat_id: chatId, text: tajuk + '\nRM ' + o.total.toFixed(2) + ' · ' + (o.date ? fmt_(parseDateKey_(o.date), 'dd/MM/yyyy') : 'hari ini') + ' · ' + cat +
+    (sama ? '\n⚠️ Jumlah sama sudah direkod pada ' + fmt_(parseDateKey_(sama.date), 'dd/MM') + ': ' + (sama.note || sama.category) + '.' : '\nBetul?'),
+    reply_markup: { inline_keyboard: kb } });
+}
+// Mesej biasa dalam sembang peribadi, tanpa arahan
+function tgBebas_(chatId, who, text) {
+  var j = tgJumlah_(text);
+  if (j && j.pasti) return tgRekod_(chatId, who, j.amt, j.note);
+  if (j) return tgTawar_(chatId, who, { total: j.amt, note: j.note }, '💬 ' + (j.note || 'Belanja') + '\nRekod sebagai belanja?');
+  return tgSend_(chatId, 'Saya tidak faham mesej itu. Cuba:\n' +
+    '12.50 nasi lemak - rekod belanja\nbeli susu, roti - senarai beli\ntugas buang sampah esok - tugasan\nHantar gambar resit - rekod belanja\n\nSemua arahan: /bantuan');
+}
+// Gambar resit. kap: kapsyen biasa ("45.90 Lotus's" atau "Lotus's"); jumlah dalam kapsyen mengatasi bacaan gambar.
+// arahan = true apabila pengguna menaip /resit sendiri
+function tgResit_(chatId, who, inGroup, kap, arahan) {
   if (inGroup) return tgSend_(chatId, 'Untuk merekod resit, hantar gambar dalam sembang peribadi dengan bot.');
-  if (!TG_PHOTO_ || !TG_PHOTO_.length) return tgSend_(chatId, 'Hantar gambar resit dengan kapsyen /resit');
+  if (!TG_PHOTO_ || !TG_PHOTO_.length) return tgSend_(chatId, 'Hantar gambar resit ke sini. Kapsyen tidak diperlukan.');
+  var j = tgJumlah_(kap), nota = j ? j.note : str_(String(kap || '').replace(/\s+/g, ' ').trim(), 60);
   try {
     var ph = TG_PHOTO_[TG_PHOTO_.length - 1], f = tgApi_('getFile', { file_id: ph.file_id });
     if (!f.ok) throw new Error(f.description || 'getFile');
-    var blob = tgFetch_('/file/bot', '/' + f.result.file_path).getBlob();
-    var b64 = Utilities.base64Encode(blob.getBytes()), r = parseReceipt_(ocrImage_(b64, 'image/jpeg'));
-    var url = '';
-    try { url = receiptFolder_().createFile(Utilities.newBlob(blob.getBytes(), 'image/jpeg', 'Resit ' + (r.date || todayKey_()) + ' ' + str_(r.store, 40).replace(/[\\\/:*?"<>|]/g, '_') + '.jpg')).getUrl(); } catch (e) {}
-    var total = Number(r.total) || 0;
-    if (!(total > 0)) return tgSend_(chatId, '🧾 Jumlah resit tidak dapat dibaca. Gambar disimpan dalam Drive. Rekod dengan: /b <jumlah> ' + (r.store || 'kedai'));
-    var key = Utilities.getUuid().replace(/-/g, '').substring(0, 12), cat = tgTekaKat_(r.store);
-    CacheService.getScriptCache().put('rs:' + key, JSON.stringify({ total: total, store: str_(r.store, 60), date: r.date || todayKey_(), cat: cat, url: url, who: who }), 21600);
-    return tgApi_('sendMessage', { chat_id: chatId, text: '🧾 ' + (r.store || 'Resit') + '\nRM ' + total.toFixed(2) + ' · ' + (r.date ? fmt_(parseDateKey_(r.date), 'dd/MM/yyyy') : 'hari ini') + ' · ' + cat + '\nBetul?',
-      reply_markup: { inline_keyboard: [[{ text: '✅ Rekod', callback_data: 'rr:' + key }, { text: 'Batal', callback_data: 'rn:' + key }]] } });
+    var blob = tgFetch_('/file/bot', '/' + f.result.file_path).getBlob(), r = {};
+    try { r = parseReceipt_(ocrImage_(Utilities.base64Encode(blob.getBytes()), 'image/jpeg')); } catch (eO) { if (!j) throw eO; }
+    var total = j ? j.amt : Number(r.total) || 0, kedai = nota || r.store || '', url = '';
+    // Gambar tanpa arahan yang tiada jumlah mungkin bukan resit: jangan simpan dalam Drive
+    if (total > 0 || arahan) {
+      try { url = receiptFolder_().createFile(Utilities.newBlob(blob.getBytes(), 'image/jpeg', 'Resit ' + (r.date || todayKey_()) + ' ' + str_(kedai, 40).replace(/[\\\/:*?"<>|]/g, '_') + '.jpg')).getUrl(); } catch (e) {}
+    }
+    if (!(total > 0)) return tgSend_(chatId, '🧾 Jumlah resit tidak dapat dibaca.' + (url ? ' Gambar disimpan dalam Drive.' : '') + '\nJika ini resit, hantar semula dengan jumlah sebagai kapsyen, contohnya: 45.90 ' + (kedai || 'kedai'));
+    return tgTawar_(chatId, who, { total: total, note: kedai, date: r.date || '', url: url }, '🧾 ' + (kedai || 'Resit'));
   } catch (e2) {
-    return tgSend_(chatId, 'Resit tidak dapat dibaca. Hantar semula gambar, atau rekod dengan: /b <jumlah> <kedai>');
+    return tgSend_(chatId, 'Gambar tidak dapat dibaca. Hantar semula, atau taip jumlahnya, contohnya: 45.90 ' + (nota || 'kedai'));
   }
 }
 
@@ -4793,16 +4851,32 @@ var RX_NOT_TOTAL_ = /(sub\s*-?\s*total|total\s*(qty|quantity|item|items|kuantiti
 
 function money_(s) { return Math.round(Number(String(s).replace(',', '.')) * 100) / 100; }
 
+// Peraturan meneka kategori, disemak mengikut susunan. Borang app menggunakan senarai yang sama (tekaanKat_).
+var TEKA_KAT_ = [
+  [/petrol|ron ?9[57]|diesel|petronas|shell|caltex|petron|\bbhp\b|parking|letak kereta|\btol\b|toll|tayar|bengkel|workshop/i, 'Kenderaan'],
+  [/restoran|restaurant|cafe|café|kopitiam|mamak|kfc|mcdonald|mcd|pizza|nasi kandar|grabfood|foodpanda|starbucks|tealive|zus|domino|subway|burger|bistro|kedai makan/i, 'Makan Luar'],
+  [/farmasi|pharmacy|guardian|watsons|caring|big pharmacy|aa pharmacy|klinik|clinic|hospital|ubat|panadol|vitamin/i, 'Kesihatan'],
+  [/pampers|diaper|lampin|mamypoko|drypers|huggies|susu tepung|formula|baby|bayi|mothercare|anakku|pureen/i, 'Anak'],
+  [/mr\.? ?diy|ikea|harvey|courts|hardware|perkakasan|ace hardware|eco-?shop|daiso|lampu|mentol/i, 'Rumah'],
+  [/buku|book|popular|mph|alat tulis|stationery|yuran|tuisyen/i, 'Pendidikan'],
+  [/tnb|tenaga|syabas|air selangor|unifi|maxis|celcom|digi|astro|indah water|cukai pintu/i, 'Bil']
+];
 function guessCategory_(text) {
-  var t = String(text || '').toLowerCase();
-  if (/petrol|ron ?9[57]|diesel|petronas|shell|caltex|petron|\bbhp\b|parking|letak kereta|\btol\b|toll|tayar|bengkel|workshop/.test(t)) return 'Kenderaan';
-  if (/restoran|restaurant|cafe|café|kopitiam|mamak|kfc|mcdonald|mcd|pizza|nasi kandar|grabfood|foodpanda|starbucks|tealive|zus|domino|subway|burger|bistro|kedai makan/.test(t)) return 'Makan Luar';
-  if (/farmasi|pharmacy|guardian|watsons|caring|big pharmacy|aa pharmacy|klinik|clinic|hospital|ubat|panadol|vitamin/.test(t)) return 'Kesihatan';
-  if (/pampers|diaper|lampin|mamypoko|drypers|huggies|susu tepung|formula|baby|bayi|mothercare|anakku|pureen/.test(t)) return 'Anak';
-  if (/mr\.? ?diy|ikea|harvey|courts|hardware|perkakasan|ace hardware|eco-?shop|daiso|lampu|mentol/.test(t)) return 'Rumah';
-  if (/buku|book|popular|mph|alat tulis|stationery|yuran|tuisyen/.test(t)) return 'Pendidikan';
-  if (/tnb|tenaga|syabas|air selangor|unifi|maxis|celcom|digi|astro|indah water|cukai pintu/.test(t)) return 'Bil';
+  var t = String(text || '');
+  for (var i = 0; i < TEKA_KAT_.length; i++) if (TEKA_KAT_[i][0].test(t)) return TEKA_KAT_[i][1];
   return 'Dapur';
+}
+// Untuk borang app: peraturan sebagai teks, dan kategori terakhir bagi setiap catatan yang pernah direkod
+function tekaanKat_(txns, cats) {
+  var ada = {}, pernah = {}, n = 0;
+  cats.forEach(function (k) { if (k.kind !== 'Pendapatan') ada[k.name] = 1; });
+  for (var i = txns.length - 1; i >= 0 && n < 400; i--) {
+    var t = txns[i], c = String(t.note || '').toLowerCase().trim();
+    if (!c || c.length > 60 || txType_(t) !== 'Perbelanjaan' || !ada[t.category] || t.category === 'Ansuran & Hutang' || pernah.hasOwnProperty(c)) continue;
+    pernah[c] = t.category; n++;
+  }
+  var ps = [[MAKAN_RE_, 'Makan Luar'], [MINYAK_RE_, ada['Minyak & Tol'] ? 'Minyak & Tol' : 'Kenderaan']].concat(TEKA_KAT_, [[NT_DAPUR_RE_, 'Dapur']]);
+  return { pernah: pernah, aturan: ps.filter(function (x) { return ada[x[1]]; }).map(function (x) { return [x[0].source, x[1]]; }) };
 }
 
 // Teks resit biasanya HURUF BESAR. Tukar kepada Huruf Awal Besar, dengan pengecualian:
@@ -6297,7 +6371,7 @@ function budgetCore_(meWho) {
     success: true, me: meWho, period: per, salaryAdded: made,
     accounts: c.accounts, byCat: c.byCat, totals: c.totals,
     commitments: commits, commitTotal: r2_(commits.reduce(function (s, x) { return s + x.amount; }, 0)), commitLeft: left,
-    cats: modRows_('kategori'),
+    cats: modRows_('kategori'), teka: tekaanKat_(txns, modRows_('kategori')),
     scheduleWarn: per.warn || (lastPay && diffDays_(today, lastPay) < 60 ? 'Jadual Gaji hanya sehingga ' + lastPay + '. Masukkan tarikh gaji tahun hadapan daripada pekeliling JANM.' : '')
   };
 }
@@ -6673,9 +6747,11 @@ var TG_HELP_ = 'Arahan:\n' +
   '/lauk - lauk anak dalam chiller / freezer\n' +
   '/esok - acara esok · /minggu - acara 7 hari\n' +
   '/km 45230 - kemas kini odometer (atau hantar gambar meter dengan kapsyen /km)\n' +
-  '/b 12.50 nasi lemak - rekod belanja (sembang peribadi)\n' +
-  '/resit - hantar gambar resit dengan kapsyen /resit\n\n' +
-  'Dalam sembang peribadi, anda juga boleh taip terus: "beli susu, roti".';
+  '\nDalam sembang peribadi, taip atau hantar terus:\n' +
+  '12.50 nasi lemak - rekod belanja\n' +
+  'Gambar resit - rekod belanja (tanpa kapsyen)\n' +
+  'beli susu, roti - tambah ke senarai beli\n' +
+  'tugas buang sampah esok - tambah tugasan';
 
 function tgHandle_(u) {
   TG_QUIET_ = false;
@@ -6693,8 +6769,8 @@ function tgHandle_(u) {
   // Group ditukar kepada supergroup: id berubah
   if (m.migrate_to_chat_id && String(m.chat.id) === prop_('TG_GROUP')) { props.setProperty('TG_GROUP', String(m.migrate_to_chat_id)); return; }
   var isGroup = m.chat.type === 'group' || m.chat.type === 'supergroup';
-  // Gambar dengan kapsyen arahan (cth. /km) dilayan seperti teks
-  var raw = typeof m.text === 'string' ? m.text : (m.photo && typeof m.caption === 'string' ? m.caption : null);
+  // Gambar dengan kapsyen arahan (cth. /km) dilayan seperti teks. Gambar lain dalam sembang peribadi dianggap resit.
+  var raw = typeof m.text === 'string' ? m.text : (m.photo ? (typeof m.caption === 'string' ? m.caption : isGroup ? null : '') : null);
   if ((!isGroup && m.chat.type !== 'private') || raw === null) return;
   TG_PHOTO_ = m.photo || null;
   var chatId = m.chat.id, text = raw.trim();
@@ -6764,7 +6840,8 @@ function tgCommand_(chatId, who2, text, inGroup) {
   if (c === 'start' || c === 'bantuan' || c === 'help') return tgSend_(chatId, 'Hai ' + who2 + '!\n\n' + TG_HELP_);
   if (c === 'km') return tgKm_(chatId, who2, arg);
   if (c === 'b' || c === 'belanja') return tgBelanja_(chatId, who2, arg, inGroup);
-  if (c === 'resit') return tgResit_(chatId, who2, inGroup);
+  if (c === 'resit') return tgResit_(chatId, who2, inGroup, arg, true);
+  if (!cmd && !c && !inGroup) return TG_PHOTO_ ? tgResit_(chatId, who2, false, text, false) : tgBebas_(chatId, who2, text);
   if (c === 'hariini') { tgApi_('sendChatAction', { chat_id: chatId, action: 'upload_photo' }); return inGroup ? tgSendDigest_(chatId, '', true) : tgSendDigest_(chatId, who2); }
   if (c === 'beli') {
     var items = arg.split(/[,\n]+/).map(function (x) { return str_(x, 200); }).filter(Boolean);
@@ -6913,10 +6990,20 @@ function tgCallback_(q) {
         if (rs2.success) view = { text: '✅ RM ' + Number(bt.amount).toFixed(2) + ' · ' + kc.name + (bt.note ? ' · ' + bt.note : ''), kb: tgKatButtons_(bt.id, kc.name) };
       }
     }
-  } else if (d.indexOf('rr:') === 0 || d.indexOf('rn:') === 0) {
+  } else if (/^r[ran]:/.test(d)) {
     var ck = 'rs:' + d.substring(3), cache = CacheService.getScriptCache(), pend = cache.get(ck);
-    if (!pend) { note = 'Tamat tempoh'; view = { text: 'Resit ini sudah tamat tempoh. Hantar semula.', kb: [] }; }
-    else if (d.indexOf('rn:') === 0) { cache.remove(ck); note = 'Dibatalkan'; view = { text: '🧾 Dibatalkan (gambar kekal dalam Drive).', kb: [] }; }
+    if (!pend) { note = 'Tamat tempoh'; view = { text: 'Butang ini sudah tamat tempoh. Hantar semula.', kb: [] }; }
+    else if (d.indexOf('rn:') === 0) { cache.remove(ck); note = 'Dibatalkan'; view = { text: JSON.parse(pend).url ? '🧾 Dibatalkan (gambar kekal dalam Drive).' : 'Tidak direkod.', kb: [] }; }
+    else if (d.indexOf('ra:') === 0) {
+      var pa = JSON.parse(pend), ta = pa.sama && modFindObj_('belanja', pa.sama);
+      if (!ta) note = 'Rekod itu sudah tiada. Pilih Rekod baharu.';
+      else {
+        ta.receipt = pa.url;
+        var ra = txnSave(ta);
+        note = ra.success ? 'Resit dilampirkan' : 'Gagal';
+        if (ra.success) { cache.remove(ck); view = { text: '📎 Resit dilampirkan pada RM ' + Number(ta.amount).toFixed(2) + ' · ' + (ta.note || ta.category), kb: [] }; }
+      }
+    }
     else {
       var pr = JSON.parse(pend); cache.remove(ck);
       var rr = txnSave({ type: 'Perbelanjaan', amount: pr.total, category: pr.cat, note: pr.store || 'Resit', date: pr.date, account: defaultAccount_(pr.who || who), who: pr.who || who, receipt: pr.url });

@@ -5144,7 +5144,7 @@
 
     // ---------- SISTEM & SANDARAN ----------
     // Mesti sama dengan VERSI_CODE_ (Code.gs) dan VERSI_MODUL_ (Modul.gs)
-    var VERSI_UI = '2026-12-29b';
+    var VERSI_UI = '2026-12-30a';
     var bkData = null;
 
     function muatSandaran() {
@@ -6079,6 +6079,7 @@
       var accOpt = function(sel, list) { return '<option value="">—</option>' + list.map(function(a) { return '<option value="' + esc(a.id) + '"' + (a.id === sel ? ' selected' : '') + '>' + esc(a.name + ' (' + a.owner + ')') + '</option>'; }).join(''); };
       var h = '<div class="filter-owner-bar" style="margin-bottom:10px;">' + seg + '</div>' +
         '<input class="amt-input" id="rkAmt" type="text" inputmode="decimal" placeholder="RM 0.00" value="' + (c.amount !== '' ? esc(Number(c.amount).toFixed(2)) : '') + '" oninput="rkCtx.amount=this.value.replace(/[^0-9.]/g, \'\')">';
+      var nota = '<div class="form-group"><label>Catatan</label><input type="text" id="rkNota" value="' + esc(c.note) + '" maxlength="200" placeholder="cth: nasi lemak, Lotus\'s" oninput="rkNotaTaip(this.value)"></div>';
       if (c.type === 'Pindahan') {
         h += '<div class="form-row" style="margin-top:12px;"><div class="form-group"><label>Dari akaun</label><select onchange="rkCtx.account=this.value">' + accOpt(c.account, accs) + '</select></div>' +
           '<div class="form-group"><label>Ke akaun</label><select onchange="rkCtx.toAccount=this.value">' + accOpt(c.toAccount, accs) + '</select></div></div>' +
@@ -6087,16 +6088,16 @@
         var kind = c.type === 'Pendapatan' ? 'Pendapatan' : 'Perbelanjaan';
         var cats = KATEGORI.filter(function(k) { return (k.kind || 'Perbelanjaan') === kind; }).sort(function(a, b) { return (Number(a.order) || 0) - (Number(b.order) || 0); });
         if (!cats.some(function(k) { return k.name === c.category; })) c.category = cats.length ? cats[0].name : 'Lain-lain';
-        h += '<div class="cat-grid">' + cats.map(function(k) {
+        h += '<div style="margin-top:12px;">' + nota + '</div><div class="cat-grid">' + cats.map(function(k) {
           return '<button class="' + (k.name === c.category ? 'on' : '') + '" data-c="' + esc(k.name) + '" onclick="rkSet(\'category\', this.dataset.c)"><span class="ci">' + esc(k.icon || '•') + '</span>' + esc(k.name) + '</button>';
         }).join('') + '</div>';
-        if (c.category === 'Kenderaan' && c.type === 'Perbelanjaan') h += rkKenderaanHtml(c);
+        h += '<div id="rkKen">' + rkKenHtml(c) + '</div>';
         h += '<div class="form-group"><label>' + (c.type === 'Pendapatan' ? 'Masuk ke akaun' : 'Dibayar dari akaun') + '</label><select onchange="rkCtx.account=this.value">' +
           accOpt(c.account, accs) + '</select>' +
           (!accs.length ? '<div class="upload-hint">Tiada akaun lagi. Tambah di Bajet → Akaun untuk menjejak baki.</div>' : '') + '</div>';
       }
       h += '<div class="form-row"><div class="form-group"><label>Tarikh</label><input type="date" value="' + esc(c.date) + '" max="' + getTodayKey() + '" onchange="rkCtx.date=this.value"></div>' +
-        '<div class="form-group"><label>Catatan</label><input type="text" value="' + esc(c.note) + '" maxlength="200" placeholder="cth: Lotus\'s" oninput="rkCtx.note=this.value"></div></div>';
+        (c.type === 'Pindahan' ? nota : '') + '</div>';
       if (c.rec && c.rec.items) h += '<details style="margin-bottom:10px;"><summary style="cursor:pointer; font-size:0.8rem; font-weight:600;">🛒 Senarai barang</summary><div class="tx-s" style="white-space:pre-line;">' + esc(c.rec.items) + '</div></details>';
       if (c.type === 'Perbelanjaan') {
         h += rkCukaiHtml(c);
@@ -6123,7 +6124,7 @@
     function rkKenderaanHtml(c) {
       var cars = modData.kereta;
       if (!cars) {
-        if (!rkCarMuat) { rkCarMuat = true; rpc('modList', ['kereta'], function(r) { modData.kereta = r.rows || []; rkCarMuat = false; if (document.getElementById('rkAmt') && rkCtx) renderRekod(); }, null, true); }
+        if (!rkCarMuat) { rkCarMuat = true; rpc('modList', ['kereta'], function(r) { modData.kereta = r.rows || []; rkCarMuat = false; rkKenSegar(); }, null, true); }
         return '';
       }
       if (!cars.length) return '';
@@ -6139,7 +6140,35 @@
     function rkSet(k, v) {
       var a = document.getElementById('rkAmt'); if (a) rkCtx.amount = a.value.replace(/[^0-9.]/g, '');
       rkCtx[k] = v;
+      if (k === 'category') rkCtx.katSendiri = true;   // pilihan pengguna tidak ditukar oleh tekaan
+      else if (k === 'type') rkTeka();
       renderRekod();
+    }
+    function rkKenHtml(c) { return c.category === 'Kenderaan' && c.type === 'Perbelanjaan' ? rkKenderaanHtml(c) : ''; }
+    function rkKenSegar() { var el = document.getElementById('rkKen'); if (el && rkCtx) el.innerHTML = rkKenHtml(rkCtx); }
+
+    // Kategori daripada catatan: catatan yang pernah direkod dahulu, kemudian peraturan yang sama seperti bot (KEW.teka)
+    function tekaKat(nota) {
+      var t = KEW && KEW.teka, n = String(nota || '').toLowerCase().trim(), ada = function(k) { return KATEGORI.some(function(x) { return x.name === k && x.kind !== 'Pendapatan'; }); };
+      if (!t || n.length < 2) return '';
+      if (Object.prototype.hasOwnProperty.call(t.pernah, n) && ada(t.pernah[n])) return t.pernah[n];
+      var a = t.aturan.find(function(x) { return ada(x[1]) && new RegExp(x[0], 'i').test(n); });
+      return a ? a[1] : '';
+    }
+    // Hanya untuk rekod baharu yang kategorinya belum dipilih sendiri. true jika kategori berubah
+    function rkTeka() {
+      var c = rkCtx;
+      if (!c || c.id || c.rec || c.katSendiri || c.type !== 'Perbelanjaan') return false;
+      var k = tekaKat(c.note) || (KATEGORI.some(function(x) { return x.name === 'Dapur'; }) ? 'Dapur' : c.category);
+      if (k === c.category) return false;
+      c.category = k; return true;
+    }
+    // Kemas kini di tempatnya supaya papan kekunci tidak tertutup semasa menaip
+    function rkNotaTaip(v) {
+      rkCtx.note = v;
+      if (!rkTeka()) return;
+      document.querySelectorAll('#formBody .cat-grid button').forEach(function(b) { b.classList.toggle('on', b.dataset.c === rkCtx.category); });
+      rkKenSegar();
     }
 
     function simpanRekod(v, fin) {

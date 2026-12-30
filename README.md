@@ -42,6 +42,7 @@ App mempunyai enam bahagian utama: **Hari Ini, Kalendar, Tugasan, Bajet, Dapur**
 ### Bajet
 - Empat bahagian: **Ringkasan**, **Transaksi**, **Akaun** dan **Urus** (bil, hutang, berulang, tabung, had, pendapatan dan kategori).
 - Akaun bank, e-dompet, tunai dan kad kredit, dengan pendapatan, perbelanjaan dan pindahan.
+- Kategori belanja diteka daripada catatan, berdasarkan rekod lepas anda, dan boleh ditukar.
 - Bajet dikira mengikut **tempoh gaji**, bukan bulan kalendar.
 - Had kategori dengan amaran pada 80% dan 100%.
 - Bil dan langganan, auto-debit, hutang dan ansuran, transaksi berulang, serta tabung dan sasaran.
@@ -163,11 +164,13 @@ Bot ini adalah pilihan. Cipta bot melalui [@BotFather](https://t.me/BotFather), 
 | `/tugasan` | Lihat dan siapkan tugasan |
 | `/acara klinik anak esok 10pg` | Tambah acara kalendar |
 | `/esok`, `/minggu` | Acara esok atau 7 hari akan datang |
-| `/b 12.50 nasi lemak` | Rekod belanja (sembang peribadi) |
-| `/resit` | Hantar gambar resit dengan kapsyen ini |
+| `12.50 nasi lemak` | Rekod belanja (sembang peribadi). `/b` di hadapan juga boleh |
+| Gambar resit | Rekod belanja (sembang peribadi). Kapsyen seperti `45.90 Lotus's` menggantikan bacaan gambar |
 | `/km 45230` | Kemas kini odometer |
 | `/lauk` | Senarai lauk anak |
 | `/bantuan` | Senarai arahan |
+
+Dalam sembang peribadi, `beli …` dan `tugas …` juga boleh ditaip tanpa `/`. Bot bertanya dahulu jika nombor dalam mesej mungkin bukan harga atau melebihi RM500, dan memberi amaran jika jumlah yang sama sudah direkod.
 
 Bot menyemak mesej setiap minit, jadi jawapan mungkin mengambil masa sehingga seminit. Bot juga boleh menghantar peringatan acara, tugasan yang belum siap, barang sekolah untuk esok, amaran bajet dan perubahan terkini ke group.
 
@@ -282,6 +285,7 @@ Selepas kemas kini, pastikan nombor versi dalam Lagi > Sistem & sandaran sudah b
 - Fungsi baharu yang dipanggil oleh antara muka mesti ditambah ke `RPC_ALLOW_` dalam `Code.gs`. Gunakan `api_` untuk bacaan dan `write_` untuk penulisan.
 - Medan baharu dalam `MODULES_` mesti ditambah di **hujung** senarai `fields`, kerana lajur Sheet mengikut susunan itu.
 - Had dan kod pelepasan cukai terletak dalam `CUKAI_GRP_` dan `CUKAI_KAT_`. Semak semula setiap tahun.
+- Peraturan meneka kategori terletak dalam `TEKA_KAT_`, `MAKAN_RE_` dan `MINYAK_RE_` (`Modul.gs`). Bot dan borang app menggunakan senarai yang sama.
 - Jadual gaji penjawat awam terletak dalam `PAY_SEED_`. Semak dengan pekeliling rasmi setiap tahun.
 
 ## Had dan penafian
