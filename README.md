@@ -187,7 +187,7 @@ Telefon boleh menghantar notifikasi TNG eWallet, Bank Islam dan Maybank ke Hub R
 | iPhone | iOS 27 atau lebih baharu, dengan app Shortcuts |
 | Android | App MacroDroid dengan akses notifikasi |
 
-Tambah nilai TNG dan pindahan antara akaun sendiri dikendalikan sebagai **Pindahan** supaya tidak dikira sebagai belanja. Bagi pindahan ke akaun sendiri, bot bertanya akaun destinasi sekali dan mengingati pilihan itu. Format mesej setiap bank boleh berubah, jadi semak makluman bot dari semasa ke semasa.
+Tambah nilai TNG dan pindahan antara akaun sendiri dikendalikan sebagai **Pindahan** supaya tidak dikira sebagai belanja. Bagi pindahan ke akaun sendiri, bot bertanya akaun destinasi sekali dan mengingati pilihan itu. Jika transaksi itu mungkin bil atau ansuran, bot menawarkan butang **Ya, bil … dibayar**, yang merekod belanja, memajukan tarikh akhir bil atau mengurangkan baki hutang sekali gus. Pilihan bagi setiap nama diingat, dan **Batal** memulangkan semuanya. Format mesej setiap bank boleh berubah, jadi semak makluman bot dari semasa ke semasa.
 
 ## Keselamatan dan privasi
 
