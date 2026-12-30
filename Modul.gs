@@ -10,6 +10,7 @@
  *   TELEGRAM_BOT_TOKEN  - token bot Telegram (pilihan)
  *   TELEGRAM_CHAT_ID    - ID sembang Telegram (pilihan)
  *   DAPURKU_V1          - tanda pindahan DapurKu sudah dibuat (jangan ubah)
+ *   CUTI_NEGERI         - negeri untuk cuti umum (ditetapkan dalam app: Kalendar)
  *   SOLAT_ZONE          - zon waktu solat JAKIM (ditetapkan dalam app: Lagi > Waktu Solat)
  *   DOCS_FOLDER_ID      - folder Drive untuk Dokumen Penting (dicipta automatik)
  *   DOCS_SHARE_WITH     - e-mel (dipisah koma) yang boleh melihat folder dokumen, cth. e-mel isteri (pilihan)
@@ -20,7 +21,7 @@
  * Lajur Sheet mengikut susunan medan; menyisip di tengah akan menyebabkan data lama tersalah lajur.
  */
 
-var VERSI_MODUL_ = '2026-12-30c';   // mesti sama dengan VERSI_CODE_ (Code.gs) dan VERSI_UI (Index.html)
+var VERSI_MODUL_ = '2026-12-30d';   // mesti sama dengan VERSI_CODE_ (Code.gs) dan VERSI_UI (Index.html)
 
 var EXP_CATS_ = ['Dapur', 'Anak', 'Bil', 'Kenderaan', 'Rumah', 'Makan Luar', 'Kesihatan', 'Pendidikan', 'Lain-lain'];
 var DAYS_MY_ = ['Isnin', 'Selasa', 'Rabu', 'Khamis', 'Jumaat', 'Sabtu', 'Ahad'];
@@ -2475,7 +2476,7 @@ function tgSenaraiAcara_(chatId, who, inGroup, days) {
     var o = { t: ev.title, time: ev.isAllDay ? 'Sepanjang hari' : ev.startTime + (ev.endTime ? '–' + ev.endTime : ''), loc: ev.location, who: ev.owner, both: String(ev.owners).indexOf(',') > -1 };
     ids[k] = o; (by[ev.dateKey] = by[ev.dateKey] || []).push(o);
   });
-  var cuti = {}; try { cutiUmum_(s, e).forEach(function (c) { cuti[c.date] = c.name; }); } catch (eC) {}
+  var cuti = {}; try { cutiUmum_(s, e).forEach(function (c) { cuti[c.date] = (cuti[c.date] ? cuti[c.date] + ' · ' : '') + c.name; }); } catch (eC) {}
   var keys = Object.keys(by).concat(Object.keys(cuti)).filter(function (k, i, a) { return a.indexOf(k) === i; }).sort();
   var head = days === 1 ? '📅 Esok, ' + fmt_(s, 'EEE dd/MM') : '📅 7 hari akan datang';
   if (!keys.length) return tgSend_(chatId, head + '\nTiada acara' + (inGroup ? '.' : ' untuk ' + who + '.'));

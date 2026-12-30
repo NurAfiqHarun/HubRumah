@@ -1265,6 +1265,10 @@
   .cal-ev-b { display:flex; flex-direction:column; min-width:0; }
   .cal-ev-b b { font-size:.86rem; font-weight:650; }
   .cal-ev-b small { font-size:.74rem; color:var(--muted); }
+  .cal-negeri { display:flex; align-items:center; gap:8px; width:100%; min-height:44px; margin:0 0 14px; padding:9px 12px; border:1px solid var(--line); border-radius:12px; background:var(--card); color:var(--ink); font:inherit; font-size:.86rem; font-weight:600; text-align:left; cursor:pointer; }
+  .cal-negeri i { margin-left:auto; font-style:normal; font-weight:500; color:var(--muted); white-space:nowrap; }
+  .cuti-alat { display:flex; gap:8px; margin-bottom:10px; } .cuti-alat select { flex:1; min-width:0; } .cuti-alat #cutiTahun { flex:0 0 96px; }
+  .cuti-lalu { opacity:.5; }
   .cal-cuti { font-size:.8rem; font-weight:600; color:#9a6512; padding:2px 0; }
   .cal-cuti.sek { color:#4d6b2f; }
   .cal-empty { font-size:.8rem; color:var(--faint, var(--muted)); }
@@ -1503,6 +1507,7 @@
         <button data-v="minggu" onclick="setCalView('minggu')">Minggu</button>
         <button data-v="bulan" onclick="setCalView('bulan')">Bulan</button>
       </div>
+      <button class="cal-negeri" onclick="bukaCuti()"><span>🎉</span><span id="calNegeri">Cuti umum ikut negeri</span><i>Senarai ›</i></button>
       <div id="calAgenda" style="display:none;"></div>
       <div id="calMinggu" style="display:none;"></div>
 
@@ -2026,7 +2031,7 @@
     // salinan terakhir dalam telefon, kemudian dikemas kini. Selepas app dibuka, pukalData mengambil data semua halaman
     // dalam satu panggilan di latar. Salinan memakai awalan 'hub_hi_', yang dibuang semasa log keluar dan pemulihan sandaran.
     var halNo = 0, halAkhir = {}, halMasa = {}, tulisNo = 0;
-    var RPC_TULIS = /^(add|update|delete|toggle|mod(Save|Delete|Done)|dapur(Set|Save|Delete|Beli|Luput|Troli|Selesai|Had)|lauk(Status|Guna)|resepi(Fav|Masak)|recipeTo|importRecipe|foto(Simpan)|rd(Simpan|Duplikat|Padam|Profil|Foto)|rm(Siap|Rosak|Templat|Foto$)|kereta(Km$|Foto$|Perbaharui)|kenderaanTemplat|periodicDone|dok(Fail|Perbaharui)|wl(Beli|Batal|Tabung)|jalan(Buat|Edit|Item|Tambah|Tanda)|vaksin|temujanji|rawatan|takwimSave|sekolahSelesai|cukaiTanda|tugas|txnSave|billPaid|hutangPaid|kadBayar|tabung(Simpan|Keluar)|saveReceipt|sampahPulih|migrate)/;
+    var RPC_TULIS = /^(add|update|delete|toggle|mod(Save|Delete|Done)|dapur(Set|Save|Delete|Beli|Luput|Troli|Selesai|Had)|lauk(Status|Guna)|resepi(Fav|Masak)|recipeTo|importRecipe|foto(Simpan)|rd(Simpan|Duplikat|Padam|Profil|Foto)|rm(Siap|Rosak|Templat|Foto$)|kereta(Km$|Foto$|Perbaharui)|kenderaanTemplat|periodicDone|dok(Fail|Perbaharui)|wl(Beli|Batal|Tabung)|jalan(Buat|Edit|Item|Tambah|Tanda)|vaksin|temujanji|rawatan|takwimSave|sekolahSelesai|cukaiTanda|tugas|txnSave|billPaid|hutangPaid|kadBayar|tabung(Simpan|Keluar)|saveReceipt|sampahPulih|migrate|setCutiNegeri)/;
     // t: guna data. ada: data sudah dalam ingatan. p: turut diambil oleh pukalData.
     var HAL = {
       fetchEvents: { t: function(r, a) { if (a && a[1]) terapJadual(r, { start: a[1], end: a[2] }); } },
@@ -2532,6 +2537,7 @@
         loadedRange = range;
         CAL_CUTI = {}; (res.holidays || []).forEach(function(c) { CAL_CUTI[c.date] = (CAL_CUTI[c.date] ? CAL_CUTI[c.date] + ' · ' : '') + c.name; });
         CAL_SEK = res.schoolBreaks || [];
+        document.getElementById('calNegeri').textContent = res.cutiNegeri ? 'Cuti umum: ' + res.cutiNegeri : 'Pilih negeri untuk cuti umum';
         eventsMap = {}; allEventsList = [];
         (res.events || []).forEach(function(ev) {
           ev._i = allEventsList.length;
@@ -2671,6 +2677,51 @@
     function cutiOf(k) {
       return { umum: CAL_CUTI[k] || '', sekolah: CAL_SEK.filter(function(c) { return k >= c.start && k <= c.end; }).map(function(c) { return c.title + (c.child ? ' (' + c.child + ')' : ''); })
         .filter(function(v, i, a) { return a.indexOf(v) === i; }) };
+    }
+    // Senarai cuti setahun bagi mana-mana negeri. Kalendar dan ringkasan mengikut satu negeri yang dipilih.
+    var cutiNo = 0;
+    function bukaCuti() {
+      var t = new Date();
+      showInfo('🎉 Cuti umum ikut negeri', '<div id="cutiKotak"><div class="empty-state">Memuatkan…</div></div>');
+      muatCuti('', t.getFullYear() + (t.getMonth() === 11 ? 1 : 0));   // Disember: terus ke tahun depan
+    }
+    function muatCuti(kod, tahun) {
+      var no = ++cutiNo, el = document.getElementById('cutiSenarai');
+      if (el) el.style.opacity = .4;
+      rpc('cutiSenarai', [kod, Number(tahun)], function(r) { if (no === cutiNo) paparCuti(r); }, null, true, function(msg) {
+        var k = document.getElementById('cutiKotak');
+        if (k && no === cutiNo) k.innerHTML = emptyMsg('Senarai cuti tidak dapat dimuatkan. ' + (msg || '')) + '<button class="cal-more" data-k="' + esc(kod) + '" onclick="muatCuti(this.dataset.k, ' + Number(tahun) + ')">Cuba lagi</button>';
+      });
+    }
+    function paparCuti(r) {
+      var k = document.getElementById('cutiKotak'); if (!k) return;
+      var th = new Date().getFullYear(), today = getTodayKey(), bln = '', h = '<div class="cuti-alat">' +
+        '<select id="cutiKod" class="rem-select" aria-label="Negeri" onchange="muatCuti(this.value, document.getElementById(\'cutiTahun\').value)">' + (r.kod ? '' : '<option value="">Pilih negeri…</option>') +
+        r.negeri.map(function(n) { return '<option value="' + esc(n.kod) + '"' + (n.kod === r.kod ? ' selected' : '') + '>' + esc(n.nama) + '</option>'; }).join('') + '</select>' +
+        '<select id="cutiTahun" class="rem-select" aria-label="Tahun" onchange="muatCuti(document.getElementById(\'cutiKod\').value, this.value)">' +
+        [th, th + 1].map(function(y) { return '<option' + (y === r.tahun ? ' selected' : '') + '>' + y + '</option>'; }).join('') + '</select></div>';
+      if (r.kod) h += r.kod === r.guna ? '<div class="g-foot" style="margin-bottom:10px;">✅ Negeri ini digunakan dalam kalendar anda berdua.</div>'
+        : '<button class="btn btn-add" style="width:100%; margin-bottom:12px;" data-k="' + esc(r.kod) + '" onclick="gunaCuti(this)">Guna negeri ini dalam kalendar</button>';
+      h += '<div id="cutiSenarai">';
+      if (!r.kod) h += emptyMsg('Pilih negeri untuk melihat cutinya.');
+      else if (!r.rows.length) h += emptyMsg('Belum ada senarai cuti bagi tahun ini.');
+      r.rows.forEach(function(c) {
+        var p = c.date.split('-');
+        if (p[1] !== bln) { h += (bln ? '</div>' : '') + '<div class="g-foot" style="margin:12px 0 4px; border:0; font-weight:650;">' + BULAN[+p[1] - 1] + '</div><div class="g">'; bln = p[1]; }
+        h += '<div class="g-row' + (c.date < today ? ' cuti-lalu' : '') + '"><div class="g-ic">' + Number(p[2]) + '</div><div class="g-t"><b>' + esc(c.name) + '</b><span>' + esc(pendekHari(c.date)) + (c.ubah ? ' · tarikh mungkin berubah' : '') + '</span></div>' +
+          '<span class="pill' + (c.type === 'negeri' ? ' soon' : c.type === 'ganti' ? ' ok' : '') + '">' + (c.type === 'negeri' ? 'Negeri' : c.type === 'ganti' ? 'Ganti' : 'Persekutuan') + '</span></div>';
+      });
+      if (bln) h += '</div>';
+      if (r.kod) h += '<div class="g-foot" style="margin-top:12px;">' + (r.rasmi ? 'Tarikh daripada jadual Jabatan Perdana Menteri. ' +
+        (/^(KDH|KTN|TRG)$/.test(r.kod) ? 'Cuti ganti belum disenaraikan. Semak pengumuman negeri.' : 'Cuti ganti dikira daripada cuti yang jatuh pada hari Ahad.') : 'Daripada kalendar cuti Google. Semak dengan pengumuman rasmi.') + '</div>';
+      k.innerHTML = h + '</div>';
+    }
+    function gunaCuti(b) {
+      b.disabled = true; b.textContent = 'Menyimpan…';
+      rpc('setCutiNegeri', [b.dataset.k], function() {
+        muatJadual();
+        var t = document.getElementById('cutiTahun'); if (t) muatCuti(b.dataset.k, t.value);
+      }, null, false, function() { b.disabled = false; b.textContent = 'Guna negeri ini dalam kalendar'; });
     }
     function mingguMula(k) { var p = k.split('-'), d = new Date(+p[0], p[1] - 1, +p[2]); return addDaysKey(k, -((d.getDay() + 6) % 7)); }
     function setCalView(v) {
@@ -5144,7 +5195,7 @@
 
     // ---------- SISTEM & SANDARAN ----------
     // Mesti sama dengan VERSI_CODE_ (Code.gs) dan VERSI_MODUL_ (Modul.gs)
-    var VERSI_UI = '2026-12-30c';
+    var VERSI_UI = '2026-12-30d';
     var bkData = null;
 
     function muatSandaran() {

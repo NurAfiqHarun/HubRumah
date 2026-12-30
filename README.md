@@ -31,7 +31,8 @@ App mempunyai enam bahagian utama: **Hari Ini, Kalendar, Tugasan, Bajet, Dapur**
 
 ### Kalendar
 - Memaparkan Google Calendar suami dan isteri, termasuk pautan kalendar iCloud (pilihan).
-- Menyokong acara berulang, cuti umum Malaysia dan imbasan poster acara.
+- Menyokong acara berulang dan imbasan poster acara.
+- Cuti umum mengikut negeri, dengan senarai setahun bagi setiap negeri dan cuti ganti.
 - Semua tarikh penting daripada modul lain turut dipaparkan.
 
 ### Tugasan
@@ -286,6 +287,7 @@ Selepas kemas kini, pastikan nombor versi dalam Lagi > Sistem & sandaran sudah b
 - Medan baharu dalam `MODULES_` mesti ditambah di **hujung** senarai `fields`, kerana lajur Sheet mengikut susunan itu.
 - Had dan kod pelepasan cukai terletak dalam `CUKAI_GRP_` dan `CUKAI_KAT_`. Semak semula setiap tahun.
 - Peraturan meneka kategori terletak dalam `TEKA_KAT_`, `MAKAN_RE_` dan `MINYAK_RE_` (`Modul.gs`). Bot dan borang app menggunakan senarai yang sama.
+- Cuti umum setiap tahun terletak dalam `CUTI_JADUAL_` (`Code.gs`). Tambah tahun baharu apabila Jabatan Perdana Menteri mengeluarkan jadualnya. Tahun yang tiada di situ dibaca daripada kalendar cuti Google.
 - Jadual gaji penjawat awam terletak dalam `PAY_SEED_`. Semak dengan pekeliling rasmi setiap tahun.
 
 ## Had dan penafian
