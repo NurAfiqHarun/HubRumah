@@ -21,7 +21,7 @@
  * Lajur Sheet mengikut susunan medan; menyisip di tengah akan menyebabkan data lama tersalah lajur.
  */
 
-var VERSI_MODUL_ = '2026-12-30d';   // mesti sama dengan VERSI_CODE_ (Code.gs) dan VERSI_UI (Index.html)
+var VERSI_MODUL_ = '2026-12-30e';   // mesti sama dengan VERSI_CODE_ (Code.gs) dan VERSI_UI (Index.html)
 
 var EXP_CATS_ = ['Dapur', 'Anak', 'Bil', 'Kenderaan', 'Rumah', 'Makan Luar', 'Kesihatan', 'Pendidikan', 'Lain-lain'];
 var DAYS_MY_ = ['Isnin', 'Selasa', 'Rabu', 'Khamis', 'Jumaat', 'Sabtu', 'Ahad'];
@@ -54,7 +54,7 @@ var MODULES_ = {
       fld_('lastDone', 'Terakhir siap', 'date', { hide: true }),
       fld_('note', 'Catatan', 'text', { max: 300 }),
       fld_('anchor', 'Hari asal (auto)', 'num', { hide: true, fmt: '0' }),   // elak tarikh beranjak (31hb -> 28hb)
-      fld_('category', 'Jenis', 'select', { opts: ['Kerja rumah', 'Projek / ingin dibuat', 'Urusan'] }),
+      fld_('category', 'Jenis', 'select', { opts: ['Kerja rumah', 'Projek / ingin dibuat', 'Urusan', 'Kerja ofis'] }),
       fld_('link', 'Pautan (pilihan)', 'url', { ph: 'https://...' }),
       fld_('remind', 'Ingatkan (hari awal)', 'num', { def: 1, fmt: '0', half: true }),
       fld_('every', 'Setiap berapa (cth. 2 = setiap 2 minggu)', 'num', { fmt: '0', half: true }),
@@ -810,7 +810,7 @@ function modSave(key, rec) {
     }
     var values = [id || newId_(m.prefix)].concat(m.fields.map(function (f) { return vals[f.k]; }));
     if (row) writeRow_(sh, row, values, cfg); else appendRow_(cfg, values);
-    if (key === 'tugasan' && !row) tgFeed_('taskAdd', vals.title + (vals.owner && vals.owner !== CURRENT_WHO_ ? ' (untuk ' + vals.owner + ')' : ''));
+    if (key === 'tugasan' && !row && !tgsOfis_(vals)) tgFeed_('taskAdd', vals.title + (vals.owner && vals.owner !== CURRENT_WHO_ ? ' (untuk ' + vals.owner + ')' : ''));
     return { success: true, id: values[0] };
   });
 }
@@ -829,7 +829,7 @@ function modDelete(key, id) {
       var t = modFindObj_('belanja', id);
       if (t && AUTO_REF_RE_.test(t.ref || '') && !autoDipadam_()[t.ref]) appendRow_(PADAM_CFG_, [t.ref, fmt_(new Date(), 'yyyy-MM-dd HH:mm'), CURRENT_WHO_ || '']);
     }
-    if (key === 'tugasan') { try { var o = modFindObj_(key, id); if (o && o.title) tgFeed_('taskDel', o.title); } catch (e) {} }
+    if (key === 'tugasan') { try { var o = modFindObj_(key, id); if (o && o.title && !tgsOfis_(o)) tgFeed_('taskDel', o.title); } catch (e) {} }
     return buangRekod_(modCfg_(key), id);
   });
 }
@@ -851,7 +851,7 @@ function modDone(key, id, done, date) {
       o.status = done ? 'completed' : 'pending';
     }
     modWriteObj_(key, row, o);
-    if (key === 'tugasan' && done) tgFeed_('taskDone', o.title + (o.doneBy ? ' (' + o.doneBy + ')' : ''));
+    if (key === 'tugasan' && done && !tgsOfis_(o)) tgFeed_('taskDone', o.title + (o.doneBy ? ' (' + o.doneBy + ')' : ''));
     return { success: true, due: o.due || '', turn: o.turn || '' };
   });
 }
@@ -2213,7 +2213,7 @@ function tugasSiap(id, p) {
                                           account: p.account || defaultAccount_(CURRENT_WHO_), ref: 'TUGAS:' + id + ':' + dkey });
     tgsMaju_(o, dkey, false);
     modWriteObj_('tugasan', row, o);
-    tgFeed_('taskDone', o.title + (o.doneBy ? ' (' + o.doneBy + ')' : ''));
+    if (!tgsOfis_(o)) tgFeed_('taskDone', o.title + (o.doneBy ? ' (' + o.doneBy + ')' : ''));
     return { success: true, due: o.due || '', fromGoal: fromGoal, rest: rest, prev: prev };
   });
 }
@@ -2273,6 +2273,30 @@ function tgsParse_(s) {
   return o;
 }
 function tgsFor_(r, who) { return r.owner === who || r.owner === 'Bersama' || (r.owner === 'Bergilir' && (!r.turn || r.turn === who)); }
+// Kerja ofis: hal orang itu sendiri, jadi tidak masuk group keluarga (suapan, ringkasan, /tugasan dalam group)
+var TGS_OFIS_ = 'Kerja ofis';
+function tgsOfis_(o) { return !!o && o.category === TGS_OFIS_; }
+// Hari bekerja ikut negeri dalam Kalendar: Kedah, Kelantan dan Terengganu berehat Jumaat & Sabtu, yang lain Sabtu & Ahad. Cuti umum dikecualikan.
+function hariKerja_(dkey) {
+  var d = parseDateKey_(dkey), wd = d.getDay();
+  if (wd === 6 || wd === (['KDH', 'KTN', 'TRG'].indexOf(cutiKod_()) > -1 ? 5 : 0)) return false;
+  try { return !cutiUmum_(d, new Date(d.getFullYear(), d.getMonth(), d.getDate() + 1)).length; }
+  catch (e) { console.error('hariKerja', e); return true; }   // kalendar cuti gagal: lebih baik ingatkan daripada senyap
+}
+function kerjaJam_(who) { return prop_('KERJA_JAM_' + who.toUpperCase()) || '08:00'; }
+// Pagi hari bekerja: semua kerja ofis yang belum siap, termasuk yang tiada tarikh. Dihantar dalam 3 jam selepas masa pilihan sahaja.
+function kerjaPagiTick_() {
+  var P = PropertiesService.getScriptProperties(), today = todayKey_(), now = fmt_(new Date(), 'HH:mm');
+  PIN_WHO_.forEach(function (w) {
+    var chat = prop_('TG_CHAT_' + w.toUpperCase()), at = kerjaJam_(w), sent = 'KERJA_SENT_' + w.toUpperCase();
+    if (!chat || at === 'off' || now < at || Number(now.substring(0, 2)) >= Number(at.substring(0, 2)) + 3 || P.getProperty(sent) === today) return;
+    P.setProperty(sent, today);
+    if (!hariKerja_(today)) return;
+    var v = tgTugasView_(w, 'kerja');
+    if (!v.kb) return;
+    try { tgSend_(chat, '☀️ ' + v.text, v.kb); } catch (e) { console.error('kerja', e); }
+  });
+}
 // Q8: peringatan 8 malam bagi tugasan hari ini / lewat yang belum siap
 function tugasMalamTick_() {
   var P = PropertiesService.getScriptProperties(), today = todayKey_();
@@ -3878,6 +3902,7 @@ function digestModel_(who) {
   var carGrp = !!who && !!prop_('TG_GROUP') && tgDigestTo_() !== 'peribadi';
   d.tarikhAll.forEach(function (x) {
     if (!x.notify) return;
+    if (DG_SHARED_ && x.mod === 'tugasan' && tgsOfis_(x.rec)) return;   // kerja ofis tidak dihantar ke group
     if (carGrp && (x.bah === 'Kenderaan' || x.mod === 'rumah' || x.mod === 'aset')) return;   // kenderaan & selenggara rumah: group
     if (who && (x.who === 'Suami' || x.who === 'Isteri') && x.who !== who) return;
     M.act.push({ days: x.days, title: x.title + (!who && (x.who === 'Suami' || x.who === 'Isteri') ? ' (' + x.who + ')' : '') });
@@ -6540,6 +6565,7 @@ function telegramStatus() {
              linked: { Suami: !!prop_('TG_CHAT_SUAMI'), Isteri: !!prop_('TG_CHAT_ISTERI') }, polling: tgPollActive_(), me: CURRENT_WHO_,
              group: prop_('TG_GROUP') ? { title: prop_('TG_GROUP_TITLE') || 'Group keluarga' } : null,
              digestTo: tgDigestTo_(), feedOn: prop_('TG_FEED_ON') !== '0', esokTime: prop_('ESOK_TIME') || '20:30',
+             kerjaTime: kerjaJam_(CURRENT_WHO_ === 'Isteri' ? 'Isteri' : 'Suami'),
              off: tgOff_(CURRENT_WHO_ === 'Isteri' ? 'Isteri' : 'Suami'), lastPoll: prop_('TG_LAST_POLL') || '', lastError: prop_('TG_LAST_ERROR') || '',
              runtime: (function () { var c = String(prop_('TG_RT') || '').split('|'); return c[0] === todayKey_() ? { ms: Number(c[1]) || 0, runs: Number(c[2]) || 0 } : { ms: 0, runs: 0 }; })() };
   });
@@ -6558,6 +6584,7 @@ function telegramSetup() {
       { command: 'senarai', description: 'Senarai beli (tekan untuk masuk troli)' },
       { command: 'tugas', description: 'Tambah tugasan: /tugas buang sampah esok' },
       { command: 'tugasan', description: 'Tugasan anda (tekan untuk tanda siap)' },
+      { command: 'kerja', description: 'Kerja ofis: /kerja siapkan laporan esok' },
       { command: 'acara', description: 'Tambah acara: /acara klinik esok 10pg' },
       { command: 'lauk', description: 'Lauk anak dalam chiller / freezer' },
       { command: 'esok', description: 'Acara esok' },
@@ -6606,6 +6633,7 @@ function telegramGroupSettings(o) {
     if (['group', 'peribadi', 'kedua'].indexOf(o.digestTo) > -1) p.setProperty('TG_DIGEST_TO', o.digestTo);
     if (typeof o.feedOn === 'boolean') p.setProperty('TG_FEED_ON', o.feedOn ? '1' : '0');
     if (o.esokTime === 'off' || /^\d{2}:\d{2}$/.test(String(o.esokTime || ''))) p.setProperty('ESOK_TIME', o.esokTime);
+    if (o.kerjaTime === 'off' || /^\d{2}:\d{2}$/.test(String(o.kerjaTime || ''))) p.setProperty('KERJA_JAM_' + (CURRENT_WHO_ === 'Isteri' ? 'ISTERI' : 'SUAMI'), o.kerjaTime);
     return { success: true };
   });
 }
@@ -6699,6 +6727,7 @@ function tgPollCore_() {
     try { tgFlushFeed_(); } catch (eF) { console.error('feed', eF); }
     try { esokBawaTick_(); } catch (eB) { console.error('esok', eB); }
     try { laporanTick_(); } catch (eL) { console.error('laporan', eL); }
+    try { kerjaPagiTick_(); } catch (eK) { console.error('kerja', eK); }
     try { tugasMalamTick_(); } catch (eM) { console.error('malam', eM); }
     try { ntTick_(); } catch (eN) { console.error('notif', eN); }
     try { acaraTick_(); } catch (eAc) { console.error('acara', eAc); }
@@ -6744,6 +6773,7 @@ var TG_HELP_ = 'Arahan:\n' +
   '/tugas buang sampah esok - tambah tugasan (hari ini, esok, lusa atau 25/12)\n' +
   '/tugas mop lantai untuk isteri setiap sabtu - tugasan berulang\n' +
   '/tugasan - tugasan anda (tekan butang untuk tanda siap)\n' +
+  '/kerja siapkan laporan esok - tambah kerja ofis (/kerja sahaja untuk lihat senarai)\n' +
   '/acara klinik anak esok 10pg - tambah acara kalendar\n' +
   '/lauk - lauk anak dalam chiller / freezer\n' +
   '/esok - acara esok · /minggu - acara 7 hari\n' +
@@ -6752,7 +6782,8 @@ var TG_HELP_ = 'Arahan:\n' +
   '12.50 nasi lemak - rekod belanja\n' +
   'Gambar resit - rekod belanja (tanpa kapsyen)\n' +
   'beli susu, roti - tambah ke senarai beli\n' +
-  'tugas buang sampah esok - tambah tugasan';
+  'tugas buang sampah esok - tambah tugasan\n' +
+  'kerja siapkan laporan esok - tambah kerja ofis';
 
 function tgHandle_(u) {
   TG_QUIET_ = false;
@@ -6837,6 +6868,7 @@ function tgCommand_(chatId, who2, text, inGroup) {
   var cmd = text.match(/^\/(\w+)(?:@\w+)?\s*([\s\S]*)$/), c = cmd ? cmd[1].toLowerCase() : '', arg = cmd ? cmd[2].trim() : '';
   if (!cmd && /^beli\s+/i.test(text)) { c = 'beli'; arg = text.replace(/^beli\s+/i, ''); }
   if (!cmd && /^tugas\s+/i.test(text)) { c = 'tugas'; arg = text.replace(/^tugas\s+/i, ''); }
+  if (!cmd && /^kerja\s+/i.test(text)) { c = 'kerja'; arg = text.replace(/^kerja\s+/i, ''); }
 
   if (c === 'start' || c === 'bantuan' || c === 'help') return tgSend_(chatId, 'Hai ' + who2 + '!\n\n' + TG_HELP_);
   if (c === 'km') return tgKm_(chatId, who2, arg);
@@ -6857,19 +6889,22 @@ function tgCommand_(chatId, who2, text, inGroup) {
   }
   if (c === 'senarai') return tgSenarai_(chatId);
   if (c === 'lauk') return tgLauk_(chatId);
-  if (c === 'tugas') {
+  if (c === 'kerja' && inGroup) return tgSend_(chatId, 'Kerja ofis hanya dalam sembang peribadi dengan bot.');
+  if (c === 'kerja' && !arg) return tgTugasan_(chatId, who2, 'kerja');
+  if (c === 'tugas' || c === 'kerja') {
+    var ofis = c === 'kerja';
     if (!arg) return tgSend_(chatId, 'Contoh: /tugas buang sampah esok\n/tugas mop lantai untuk isteri setiap sabtu');
     var p = tgsParse_(arg);
     if (!p.title) return tgSend_(chatId, 'Nama tugasan kosong. Contoh: /tugas mop lantai setiap sabtu');
-    var sv = modSave('tugasan', { title: smartCase_(p.title), owner: p.owner || who2, category: 'Kerja rumah', due: p.due, repeat: p.repeat, every: p.every, days: p.days, status: 'pending' });
+    var sv = modSave('tugasan', { title: smartCase_(p.title), owner: p.owner || who2, category: ofis ? TGS_OFIS_ : 'Kerja rumah', due: p.due, repeat: p.repeat, every: p.every, days: p.days, status: 'pending' });
     if (!sv.success) return tgSend_(chatId, 'Tidak dapat menyimpan: ' + sv.message);
     var sv2 = modFindObj_('tugasan', sv.id) || {};
     var ul = p.repeat === 'Sekali' ? '' : p.repeat === 'Hari tertentu' ? ', setiap ' + p.days.split(',').map(function (d) { return TGS_HARI_[d]; }).join(' & ') :
       ', ' + (p.every ? 'setiap ' + p.every + ' ' + { Harian: 'hari', Mingguan: 'minggu', Bulanan: 'bulan', Tahunan: 'tahun' }[p.repeat] : p.repeat.toLowerCase());
-    return tgSend_(chatId, '✅ Tugasan ditambah' + (inGroup ? ' oleh ' + who2 : '') + ': ' + smartCase_(p.title) + ' (untuk ' + (p.owner || who2) + (sv2.turn ? ', giliran ' + sv2.turn : '') + ul + ')' +
+    return tgSend_(chatId, (ofis ? '💼 Kerja ofis ditambah' : '✅ Tugasan ditambah') + (inGroup ? ' oleh ' + who2 : '') + ': ' + smartCase_(p.title) + ' (untuk ' + (p.owner || who2) + (sv2.turn ? ', giliran ' + sv2.turn : '') + ul + ')' +
       (sv2.due ? '\nTarikh: ' + fmt_(parseDateKey_(sv2.due), 'dd/MM/yyyy') : ''));
   }
-  if (c === 'tugasan') return tgTugasan_(chatId, who2);
+  if (c === 'tugasan') return tgTugasan_(chatId, who2, inGroup ? 'group' : '');
   if (c === 'acara') return tgAcara_(chatId, who2, arg, inGroup);
   if (c === 'esok') return tgSenaraiAcara_(chatId, who2, inGroup, 1);
   if (c === 'minggu') return tgSenaraiAcara_(chatId, who2, inGroup, 7);
@@ -6913,22 +6948,27 @@ function tgSenaraiView_() {
 }
 function tgSenarai_(chatId) { var v = tgSenaraiView_(); return tgSend_(chatId, v.text, v.kb); }
 
-function tgTugasView_(who) {
-  var today = todayKey_();
+// mode: 'kerja' = kerja ofis sahaja, 'group' = tanpa kerja ofis, kosong = semua
+function tgTugasView_(who, mode) {
+  var today = todayKey_(), kerja = mode === 'kerja';
   var list = modRows_('tugasan').filter(function (r) {
-    return r.status !== 'completed' && tgsFor_(r, who);
+    return r.status !== 'completed' && tgsFor_(r, who) && (kerja ? tgsOfis_(r) : mode !== 'group' || !tgsOfis_(r));
   }).sort(function (a, b) { return String(a.due || '9999').localeCompare(String(b.due || '9999')); });
-  if (!list.length) return { text: '✅ Tiada tugasan belum siap.', kb: null };
+  if (!list.length) return { text: kerja ? '✅ Tiada kerja ofis yang belum siap.' : '✅ Tiada tugasan belum siap.', kb: null };
   var kb = list.slice(0, 30).map(function (r) {
     var tag = '';
     if (r.due) { var d = diffDays_(today, r.due); tag = d < 0 ? ' (lewat)' : d === 0 ? ' (hari ini)' : d === 1 ? ' (esok)' : ' (' + fmt_(parseDateKey_(r.due), 'dd/MM') + ')'; }
-    var b = [{ text: '☐ ' + r.title + tag + (r.owner === 'Bergilir' ? ' 🔄' : ''), callback_data: 'td:' + r.id }];
-    if (r.repeat && r.repeat !== 'Sekali') b.push({ text: '⏭', callback_data: 'tk:' + r.id });
+    var b = [{ text: '☐ ' + (!kerja && tgsOfis_(r) ? '💼 ' : '') + r.title + tag + (r.owner === 'Bergilir' ? ' 🔄' : ''), callback_data: (kerja ? 'wd:' : 'td:') + r.id }];
+    if (r.repeat && r.repeat !== 'Sekali') b.push({ text: '⏭', callback_data: (kerja ? 'wk:' : 'tk:') + r.id });
     return b;
   });
+  if (kerja) {
+    var lewat = list.filter(function (r) { return r.due && r.due < today; }).length, kini = list.filter(function (r) { return r.due === today; }).length;
+    return { text: '💼 Kerja ofis belum siap: ' + list.length + (lewat ? ' · ' + lewat + ' lewat' : '') + (kini ? ' · ' + kini + ' hari ini' : '') + '\nTekan yang sudah siap:', kb: kb };
+  }
   return { text: '✅ Tugasan anda (' + list.length + '). Tekan yang sudah siap:', kb: kb };
 }
-function tgTugasan_(chatId, who) { var v = tgTugasView_(who); return tgSend_(chatId, v.text, v.kb); }
+function tgTugasan_(chatId, who, mode) { var v = tgTugasView_(who, mode); return tgSend_(chatId, v.text, v.kb); }
 
 // /km 45230 [nama], atau gambar meter dengan kapsyen /km
 function tgKm_(chatId, who, arg) {
@@ -7018,10 +7058,10 @@ function tgCallback_(q) {
     var kp = d.split(':'), rk = keretaKm(kp[1], Number(kp[2]), todayKey_()), kc = modFindObj_('kereta', kp[1]);
     note = rk.success ? '✅ Odometer dikemas kini' : 'Gagal: ' + rk.message;
     if (rk.success) view = { text: '✅ Odometer ' + (kc ? kc.name : '') + ': ' + kmFmt_(kp[2]) + ' km (oleh ' + who + ')', kb: [] };
-  } else if (d.indexOf('td:') === 0) {
+  } else if (/^[tw]d:/.test(d)) {
     var r = modDone('tugasan', d.substring(3), true, todayKey_());
-    note = r.success ? '✅ Tugasan ditanda siap' : 'Gagal: ' + r.message;
-    view = tgTugasView_(who);
+    note = r.success ? '✅ ' + (d.charAt(0) === 'w' ? 'Kerja' : 'Tugasan') + ' ditanda siap' : 'Gagal: ' + r.message;
+    view = tgTugasView_(who, d.charAt(0) === 'w' ? 'kerja' : chat.type === 'private' ? '' : 'group');
   } else if (d.indexOf('ao:') === 0 || d.indexOf('ax:') === 0) {
     var ap = d.split(':'), ac = CacheService.getScriptCache().get('ac:' + ap[1]);
     if (!ac) { note = 'Tamat tempoh'; view = { text: 'Butang ini sudah tamat tempoh. Ubah acara dalam app.', kb: [] }; }
@@ -7047,10 +7087,10 @@ function tgCallback_(q) {
     note = lr.success ? '✓ Ditanda habis' : 'Gagal: ' + lr.message;
     if (lr.success) { var L2 = modRows_('laukAnak').filter(function (o) { return o.status === 'Ada'; });
       view = { text: '🍼 Ditanda habis. Baki ' + L2.length + ' lauk anak dalam simpanan.', kb: laukKb_(L2) }; }
-  } else if (d.indexOf('tk:') === 0) {
+  } else if (/^[tw]k:/.test(d)) {
     var rk2 = tugasLangkau(d.substring(3));
     note = rk2.success ? '⏭ Dilangkau ke ' + fmt_(parseDateKey_(rk2.due), 'dd/MM') : 'Gagal: ' + rk2.message;
-    view = tgTugasView_(who);
+    view = tgTugasView_(who, d.charAt(0) === 'w' ? 'kerja' : chat.type === 'private' ? '' : 'group');
   }
   tgApi_('answerCallbackQuery', { callback_query_id: q.id, text: note || 'Dikemas kini' });
   if (view) tgApi_('editMessageText', { chat_id: chatId, message_id: q.message.message_id, text: view.text, reply_markup: { inline_keyboard: view.kb || [] } });

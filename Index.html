@@ -1568,7 +1568,7 @@
     <!-- ================= TAB: TUGASAN ================= -->
     <div id="tab-tugasan" class="tab-content">
       <header class="page-head">
-        <div class="ph-row"><div><h1 class="ph-title">Tugasan</h1><p class="ph-sub" id="tgCount">Kerja rumah, projek dan urusan</p></div>
+        <div class="ph-row"><div><h1 class="ph-title">Tugasan</h1><p class="ph-sub" id="tgCount">Rumah, kerja ofis, projek dan urusan</p></div>
           <div class="ph-actions"><button class="ph-btn" onclick="tgsTemplat()">📋 Templat</button><button class="ph-btn" onclick="tgTambah()">＋ Tugasan</button></div></div>
         <div class="filter-owner-bar" id="tgOwnerBar"></div>
       </header>
@@ -1576,6 +1576,12 @@
         <div id="tgMigrate"></div>
         <div id="tgStat"></div>
         <div class="filter-owner-bar" id="tgKindBar"></div>
+        <form class="quick-add-form" id="tgKerjaBox" style="display:none;" onsubmit="tgKerjaTambah(); return false;">
+          <div class="task-add"><input type="text" id="tgKerjaTajuk" maxlength="200" placeholder="cth: Siapkan laporan" aria-label="Kerja ofis baharu" enterkeyhint="done">
+            <button type="submit" class="btn btn-add" id="tgKerjaBtn" style="width:auto;">Tambah</button></div>
+          <div><input type="date" id="tgKerjaTarikh" aria-label="Tarikh akhir"></div>
+          <div class="task-note" id="tgKerjaNota" style="margin:0;"></div>
+        </form>
         <div id="tgList"><div class="empty-state">Memuatkan tugasan…</div></div>
       </div>
     </div>
@@ -2188,7 +2194,7 @@
     // ---------- BOT TELEGRAM (kad tetapan) ----------
     var tgStat = null, tgPair = null;
     function tgNotifTukar(n, on) { rpc('tgNotif', [n, on], function(r) { if (tgStat) tgStat.off = r.off; toast(on ? '🔔 Dihidupkan' : '🔕 Dimatikan'); }, null, true, function() { muatTelegram(); }); }
-    function muatTelegram() { rpc('telegramStatus', [], function(r) { tgStat = r; renderTelegram(); }, null, true); }
+    function muatTelegram() { rpc('telegramStatus', [], function(r) { tgStat = r; renderTelegram(); tgKerjaNota(); }, null, true); }
 
     function renderTelegram() {
       var el = document.getElementById('tgBody');
@@ -2249,7 +2255,11 @@
           h += '<div class="lbl" style="margin:4px 0 6px;">Notifikasi saya</div><div class="g" style="background:var(--surface); margin-bottom:12px;">' + NT.map(function(n) {
             return '<label class="g-row" style="cursor:pointer;"><div class="g-ic">' + n[1] + '</div><div class="g-t"><b>' + n[2] + '</b><span>' + n[3] + '</span></div>' +
               '<input type="checkbox" ' + (off[n[0]] ? '' : 'checked') + ' data-n="' + n[0] + '" onchange="tgNotifTukar(this.dataset.n, this.checked)" style="width:22px; height:22px; flex-shrink:0;"></label>';
-          }).join('') + '<div class="g-row"><div class="g-t"><span>Vaksin, bil dan tarikh akhir lain masuk dalam ringkasan harian, yang ditetapkan dalam Lagi &gt; Peringatan harian.</span></div></div></div>';
+          }).join('') + '<div class="g-row"><div class="g-ic">💼</div><div class="g-t"><b>Kerja ofis belum siap</b><span>Pagi hari bekerja, tidak pada hujung minggu dan cuti umum</span></div>' +
+            '<select onchange="tgTetapGroup({kerjaTime: this.value})" aria-label="Masa peringatan kerja ofis" style="width:auto; max-width:120px;">' +
+            ['off', '07:00', '07:30', '08:00', '08:30', '09:00', '09:30', '10:00'].map(function(v) {
+              return '<option value="' + v + '"' + ((t.kerjaTime || '08:00') === v ? ' selected' : '') + '>' + (v === 'off' ? 'Tutup' : v) + '</option>'; }).join('') + '</select></div>' +
+            '<div class="g-row"><div class="g-t"><span>Vaksin, bil dan tarikh akhir lain masuk dalam ringkasan harian, yang ditetapkan dalam Lagi &gt; Peringatan harian.</span></div></div></div>';
           var rt = t.runtime || { ms: 0, runs: 0 }, mins = rt.ms / 60000, pct = Math.min(100, mins / 90 * 100);
           h += '<div class="lbl" style="margin:4px 0 6px;">Status bot</div><div class="g" style="background:var(--surface); margin-bottom:12px;">' +
             '<div class="g-row"><div class="g-ic ' + (t.lastPoll ? 'ok' : '') + '">🔄</div><div class="g-t"><b>Semakan terakhir</b><span>' + esc(t.lastPoll || 'Belum pernah') + '</span></div></div>' +
@@ -2266,7 +2276,7 @@
         }
         h += '<details><summary class="mod-row" style="cursor:pointer; font-weight:600; color:var(--ink-2);">Arahan bot</summary><div class="mod-row" style="line-height:1.7;">' +
           '<b>/hariini</b>: ringkasan hari ini<br><b>/beli</b> susu, roti: tambah ke senarai beli<br><b>/senarai</b>: senarai beli, tekan untuk tanda dibeli<br>' +
-          '<b>/tugas</b> buang sampah esok: tambah tugasan (hari ini, esok, lusa, 25/12)<br><b>/tugasan</b>: tugasan anda, tekan untuk tanda siap</div></details>' +
+          '<b>/tugas</b> buang sampah esok: tambah tugasan (hari ini, esok, lusa, 25/12)<br><b>/tugasan</b>: tugasan anda, tekan untuk tanda siap<br><b>/kerja</b> siapkan laporan esok: tambah kerja ofis, atau <b>/kerja</b> sahaja untuk lihat senarai</div></details>' +
           '<div class="mod-row">Ringkasan harian melalui Telegram dihidupkan dalam Lagi &gt; Peringatan harian. Ringkasan peribadi isteri dan ringkasan group tidak mengandungi bajet. Dalam group, arahan boleh ditaip oleh anda dan isteri sahaja.</div>' +
           '<div class="mod-actions" style="justify-content:flex-start;"><button class="btn btn-edit" id="btnTgCek" onclick="tgSemak()">Semak sekarang</button>' +
           '<button class="btn btn-edit" id="btnTgSetup" onclick="tgSetup()">Sambungkan bot semula</button></div><div id="tgDiag"></div>';
@@ -2415,11 +2425,12 @@
       return '<span class="pill' + (days <= 3 ? ' soon' : '') + '">' + days + ' hari lagi</span>';
     }
     // Butang pantas tarikh di bawah medan tarikh dalam borang
-    function chipTarikh(inputId) {
+    function chipTarikh(inputId, kerja) {
       var el = document.getElementById(inputId);
       if (!el) return;
       var t = getTodayKey(), d = new Date(), sab = (6 - d.getDay() + 7) % 7 || 7;
-      var opts = [['Hari ini', t], ['Esok', addDaysKey(t, 1)], ['Sabtu ini', addDaysKey(t, sab)], ['Tiada', '']];
+      var opts = [['Hari ini', t], ['Esok', addDaysKey(t, 1)], kerja ? ['Isnin depan', addDaysKey(t, (8 - d.getDay()) % 7 || 7)] : ['Sabtu ini', addDaysKey(t, sab)], ['Tiada', '']];
+      var lama = el.parentNode.querySelector('.chips'); if (lama) lama.remove();
       var box = document.createElement('div'); box.className = 'chips';
       box.innerHTML = opts.map(function(o) { return '<button type="button" data-v="' + o[1] + '"' + (el.value === o[1] ? ' class="on"' : '') + '>' + o[0] + '</button>'; }).join('');
       box.addEventListener('click', function(ev) {
@@ -5195,7 +5206,7 @@
 
     // ---------- SISTEM & SANDARAN ----------
     // Mesti sama dengan VERSI_CODE_ (Code.gs) dan VERSI_MODUL_ (Modul.gs)
-    var VERSI_UI = '2026-12-30d';
+    var VERSI_UI = '2026-12-30e';
     var bkData = null;
 
     function muatSandaran() {
@@ -6324,7 +6335,8 @@
 
     // ---------- TUGASAN (TAB KHAS) ----------
     var localTugasan = [], tgOwner = 'Semua', tgKind = 'Semua', wishTugasLama = 0;
-    var TG_KIND = { 'Kerja rumah': '🧹', 'Projek / ingin dibuat': '🛠️', 'Urusan': '📋' };
+    var TG_KIND = { 'Kerja rumah': '🧹', 'Projek / ingin dibuat': '🛠️', 'Urusan': '📋', 'Kerja ofis': '💼' };
+    var OFIS = 'Kerja ofis';
 
     function muatTugasan(onDone) {
       withSchema(function() {
@@ -6354,14 +6366,39 @@
       }).join('');
     }
     function tgSetOwner(v) { tgOwner = v; renderTugasan(); }
-    function tgSetKind(v) { tgKind = v; renderTugasan(); }
+    function tgSetKind(v) {
+      tgKind = v; renderTugasan();
+      if (v === OFIS) { chipTarikh('tgKerjaTarikh', true); if (!tgStat || tgStat.me !== ACTOR) muatTelegram(); }
+    }
+    function bukaKerja() { tukarTab('tab-tugasan'); tgOwner = 'Semua'; tgSetKind(OFIS); }
+    // Kerja ofis pasangan tidak bercampur dengan senarai saya; ia dipaparkan apabila nama pasangan dipilih
+    function tgOfisPasangan(r) { return r.category === OFIS && (r.owner === 'Suami' || r.owner === 'Isteri') && r.owner !== ACTOR; }
+    function tgKerjaNota() {
+      var el = document.getElementById('tgKerjaNota');
+      if (!el) return;
+      if (!tgStat || tgStat.me !== ACTOR) { el.innerHTML = ''; return; }
+      var hidup = tgStat.tokenSet && tgStat.bot && tgStat.polling !== false && tgStat.linked[tgStat.me], jam = tgStat.kerjaTime || '08:00';
+      el.innerHTML = (!hidup ? '🔕 Tiada peringatan pagi kerana Telegram anda belum disambung.' : jam === 'off' ? '🔕 Peringatan pagi ditutup.' :
+        '🔔 Senarai ini dihantar ke Telegram anda pada ' + esc(jam) + ', hari bekerja sahaja.') + ' <a href="#" onclick="lagiBuka(\'telegram\'); return false;">' + (hidup ? 'Ubah' : 'Sambung') + '</a>';
+    }
+    function tgKerjaTambah() {
+      var t = document.getElementById('tgKerjaTajuk'), d = document.getElementById('tgKerjaTarikh'), b = document.getElementById('tgKerjaBtn'), v = t.value.trim();
+      if (!v) { t.focus(); return; }
+      if (b.disabled) return;
+      b.disabled = true;
+      rpc('modSave', ['tugasan', { title: v, owner: ACTOR, category: OFIS, due: d.value, repeat: 'Sekali', status: 'pending', remind: 1 }], function() {
+        t.value = ''; d.value = ''; d.dispatchEvent(new Event('change'));
+        logAct('Tugasan', 'tambah', v); toast('💼 Kerja ditambah'); muatTugasan();
+      }, function() { b.disabled = false; });
+    }
 
     function renderTugasan() {
       tgBar('tgOwnerBar', [['Semua', 'Semua'], ['Suami', '👨 Suami'], ['Isteri', '👩 Isteri']], tgOwner, 'tgSetOwner');
-      tgBar('tgKindBar', [['Semua', 'Semua'], ['Kerja rumah', '🧹 Rumah'], ['Projek / ingin dibuat', '🛠️ Projek'], ['Urusan', '📋 Urusan']], tgKind, 'tgSetKind');
+      tgBar('tgKindBar', [['Semua', 'Semua'], [OFIS, '💼 Kerja'], ['Kerja rumah', '🧹 Rumah'], ['Projek / ingin dibuat', '🛠️ Projek'], ['Urusan', '📋 Urusan']], tgKind, 'tgSetKind');
       var list = localTugasan.filter(function(r) {
         var kind = r.category || 'Kerja rumah';
         var ownOk = tgOwner === 'Semua' || r.owner === tgOwner || r.owner === 'Bersama' || (r.owner === 'Bergilir' && (!r.turn || r.turn === tgOwner || r.status === 'completed'));
+        if (tgOfisPasangan(r) && tgOwner !== r.owner) return false;
         return ownOk && (tgKind === 'Semua' || kind === tgKind);
       });
       var today = getTodayKey(), wk = addDaysKey(today, 7);
@@ -6389,13 +6426,16 @@
           done.slice(0, 30).map(tgRowHtml).join('') + '</div></details>';
       }
       document.getElementById('tgList').innerHTML = h;
-      document.getElementById('tgStat').innerHTML = tgsStatHtml();
+      document.getElementById('tgStat').innerHTML = tgKind === OFIS ? '' : tgsStatHtml();
+      document.getElementById('tgKerjaBox').style.display = tgKind === OFIS ? '' : 'none';
+      tgKerjaNota();
     }
 
     // Q4: siapa siapkan minggu ini (Isnin–Ahad)
     function tgsStatHtml() {
       var t = getTodayKey(), p = t.split('-'), d = new Date(+p[0], p[1] - 1, +p[2]), mon = addDaysKey(t, -((d.getDay() + 6) % 7)), c = { Suami: 0, Isteri: 0 };
       localTugasan.forEach(function(r) {
+        if (r.category === OFIS) return;   // perbandingan kerja rumah sahaja
         var hs = String(r.hist || '').split(';').filter(Boolean);
         hs.forEach(function(x) { var q = x.split('|'); if (q[0] >= mon && q[0] <= t && !q[2] && c[q[1]] !== undefined) c[q[1]]++; });
         if (!hs.length && r.status === 'completed' && r.lastDone >= mon && c[r.doneBy] !== undefined) c[r.doneBy]++;
@@ -6426,7 +6466,7 @@
         var r = rp.value, c = ct ? ct.value : '';
         show('every', ['Harian', 'Mingguan', 'Bulanan', 'Tahunan'].indexOf(r) > -1);
         show('days', r === 'Hari tertentu');
-        show('cost', c !== 'Kerja rumah');
+        show('cost', c !== 'Kerja rumah' && c !== OFIS);
         show('steps', c !== 'Kerja rumah');
       };
       rp.addEventListener('change', go); if (ct) ct.addEventListener('change', go);
@@ -6581,7 +6621,7 @@
         fields: [
           { k: 'title', l: 'Tugasan', req: true, ph: 'cth: Mop lantai, Servis kipas' },
           { k: 'owner', l: 'Untuk', t: 'select', opts: ['Suami', 'Isteri', 'Bersama', 'Bergilir'], half: true },
-          { k: 'category', l: 'Jenis', t: 'select', opts: ['Kerja rumah', 'Projek / ingin dibuat', 'Urusan'], half: true },
+          { k: 'category', l: 'Jenis', t: 'select', opts: ['Kerja rumah', OFIS, 'Projek / ingin dibuat', 'Urusan'], half: true },
           { k: 'due', l: 'Tarikh akhir', t: 'date' }
         ],
         values: { owner: ACTOR, category: tgKind !== 'Semua' ? tgKind : 'Kerja rumah', due: '' },
@@ -9805,6 +9845,16 @@ var WHO_P = {"WFA_B":[[0,2.5,2.9,3.3,3.9,4.3],[1,3.4,3.9,4.5,5.1,5.7],[2,4.4,4.9
         if (items.length > 6) body += '<button class="g-row hi-more" onclick="hiAll=!hiAll; renderHariIni();"><div class="g-t"><b>' + (hiAll ? 'Tunjuk 6 sahaja' : 'Lihat semua (' + items.length + ')') + '</b></div><span class="chev">' + (hiAll ? '⌃' : '›') + '</span></button>';
       } else body = '<div class="g-row"><div class="g-ic ok">✓</div><div class="g-t"><b>' + (dashData ? 'Tiada apa-apa yang mendesak' : 'Memuatkan…') + '</b>' + (dashData ? '<span>Tiada tugasan lewat atau tarikh akhir terdekat.</span>' : '') + '</div></div>';
       h += sec('Perlu tindakan' + (items.length ? ' · ' + items.length : ''), body, nTunda ? '<span class="lbl-v">💤 ' + nTunda + ' ditunda</span>' : '');
+
+      // Kerja ofis saya yang belum masuk "Perlu tindakan": tiada tarikh atau masih jauh
+      var ofis = (localTugasan || []).filter(function(r) {
+        return r.category === OFIS && r.status !== 'completed' && !T['tugasan:' + r.id + ':'] && !(r.due && hariKe(r.due) <= (r.remind === '' || r.remind == null ? 1 : Number(r.remind))) &&
+          (r.owner === ACTOR || r.owner === 'Bersama' || (r.owner === 'Bergilir' && (!r.turn || r.turn === ACTOR)));
+      }).sort(function(a, b) { return String(a.due || '9').localeCompare(String(b.due || '9')); });
+      if (ofis.length) h += sec('💼 Kerja ofis · ' + ofis.length, ofis.slice(0, 3).map(function(r) {
+        return '<div class="g-row"><button class="row-check" data-id="' + esc(r.id) + '" onclick="tgSiap(this.dataset.id)" aria-label="Tanda siap"></button>' +
+          '<button type="button" class="g-t kd-t" onclick="bukaKerja()"><b>' + esc(r.title) + '</b><span class="hi-sub">' + (r.due ? pillHari(hariKe(r.due)) : 'Tiada tarikh') + '</span></button></div>';
+      }).join('') + (ofis.length > 3 ? '<button class="g-row hi-more" onclick="bukaKerja()"><div class="g-t"><b>Lihat semua (' + ofis.length + ')</b></div><span class="chev">›</span></button>' : ''));
 
       // 3. Acara hari ini (acara bersama [SEMUA] muncul untuk kedua-duanya)
       var ev = eventsMap[today] || [];
