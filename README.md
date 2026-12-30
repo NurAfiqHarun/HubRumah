@@ -282,6 +282,7 @@ Selepas kemas kini, pastikan nombor versi dalam Lagi > Sistem & sandaran sudah b
 
 - Tiada langkah binaan. Kod ditampal terus ke Apps Script (runtime V8).
 - Naikkan versi yang sama dalam `VERSI_CODE_`, `VERSI_MODUL_` dan `VERSI_UI` bagi setiap keluaran.
+- Paparan menggunakan kotak berwarna: `sec(tajuk, isi, pautan, pad, kelas)` membina satu kotak, dan kelas `k-*` memilih warnanya. Warna terang dan gelap ditetapkan bersama di hujung `<style>`.
 - Setiap modul dalam `MOD_META` perlu paparan dalam `MOD_UI` (`Index.html`). Halaman yang datanya sudah ada dipaparkan serta-merta dan dikemas kini di latar (`modSedia`, `paparModul`).
 - `budgetSummary` dan `hariIniData` membawa senarai semua halaman Bajet dalam `senarai`, supaya halaman itu tidak perlu panggilan sendiri untuk dibuka.
 - Jawapan bacaan halaman disimpan dalam telefon (`HAL`, awalan `hub_hi_h_`) dan dipaparkan dahulu apabila app dibuka semula. `pukalData` mengambil data semua halaman dalam satu panggilan di latar. Modul baharu dengan fungsi bacaan sendiri perlu ditambah ke `HAL` (`Index.html`) dan `PUKAL_` (`Modul.gs`), dan fungsi penulisannya mesti dikenali oleh `RPC_TULIS`.
