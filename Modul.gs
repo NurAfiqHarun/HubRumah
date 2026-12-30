@@ -20,7 +20,7 @@
  * Lajur Sheet mengikut susunan medan; menyisip di tengah akan menyebabkan data lama tersalah lajur.
  */
 
-var VERSI_MODUL_ = '2026-12-30b';   // mesti sama dengan VERSI_CODE_ (Code.gs) dan VERSI_UI (Index.html)
+var VERSI_MODUL_ = '2026-12-30c';   // mesti sama dengan VERSI_CODE_ (Code.gs) dan VERSI_UI (Index.html)
 
 var EXP_CATS_ = ['Dapur', 'Anak', 'Bil', 'Kenderaan', 'Rumah', 'Makan Luar', 'Kesihatan', 'Pendidikan', 'Lain-lain'];
 var DAYS_MY_ = ['Isnin', 'Selasa', 'Rabu', 'Khamis', 'Jumaat', 'Sabtu', 'Ahad'];
@@ -3346,9 +3346,9 @@ function dkMsgMenu_(menu, rows) {
 // Hantar ke group keluarga (atau sembang peribadi pengguna jika group belum disambung)
 function dapurHantar(kind) {
   return api_(function () {
-    if (!prop_('TELEGRAM_BOT_TOKEN')) throw new Error('Bot Telegram belum disediakan. Buka Lagi > Tetapan > Bot Telegram.');
+    if (!prop_('TELEGRAM_BOT_TOKEN')) throw new Error('Bot Telegram belum disediakan. Buka Lagi > Bot Telegram & notifikasi.');
     var to = prop_('TG_GROUP') || prop_('TG_CHAT_' + String(CURRENT_WHO_).toUpperCase());
-    if (!to) throw new Error('Sambungkan group keluarga atau Telegram anda dahulu (Lagi > Tetapan > Bot Telegram).');
+    if (!to) throw new Error('Sambungkan group keluarga atau Telegram anda dahulu (Lagi > Bot Telegram & notifikasi).');
     var rows = dkRows_(), text;
     if (kind === 'luput') text = dkMsgLuput_(rows);
     else if (kind === 'menu') text = dkMsgMenu_(modRows_('menu'), rows);
@@ -3951,7 +3951,7 @@ function buildDigest_(who, html) {
     bl.push(b.daysLeft + ' hari lagi hingga gaji (' + b.next + ')');
     sec('💰 ' + B('Bajet'), bl);
   }
-  if (!M.hasContent) out.push('', 'Tiada apa-apa yang perlu diberi perhatian hari ini.');
+  if (!M.hasContent) out.push('', 'Tiada apa-apa yang mendesak hari ini.');
   return { text: out.join('\n'), hasContent: M.hasContent };
 }
 
@@ -4818,7 +4818,7 @@ function importRecipe(url, pastedText) {
     res.steps = res.steps.map(function (x) { return str_(x, 600); }).filter(Boolean);
     res.caption = str_(caption || text, 3000);
     if (!res.ingredients.length && !res.steps.length && !res.warning) {
-      res.warning = 'Bahan dan cara tidak dijumpai secara automatik. Semak kapsyen di bawah dan isi secara manual, atau tampal teks resepi.';
+      res.warning = 'Bahan dan cara tidak dijumpai. Semak kapsyen di bawah dan isi sendiri, atau tampal teks resepi.';
     }
     return { success: true, recipe: res };
   });
@@ -5760,7 +5760,7 @@ function semakSistem(versiUi) {
 
     // 5. Pencetus
     var rs = remSettings_(), ta = triggerActive_();
-    if (rs.emailOn || rs.tgOn) add(ta === true, 'Ringkasan harian', ta ? 'Aktif, jam ' + rs.hour + ':00' : 'Pencetus tiada. Lagi > Peringatan Harian > tukar suis sekali.');
+    if (rs.emailOn || rs.tgOn) add(ta === true, 'Ringkasan harian', ta ? 'Aktif, jam ' + rs.hour + ':00' : 'Pencetus tiada. Lagi > Peringatan harian > tukar suis sekali.');
     else add('warn', 'Ringkasan harian', 'Semua saluran dimatikan');
     var bs = backupStatus_();
     add(bs.on === true ? true : 'warn', 'Sandaran harian', bs.on ? 'Aktif (setiap hari, 3 pagi)' : 'Tidak aktif. Hidupkan di bawah.');
@@ -5786,10 +5786,10 @@ function semakSistem(versiUi) {
     try {
       var pd = payDates_(), lp = pd.length ? pd[pd.length - 1] : '';
       add(lp && lp > todayKey_() ? (diffDays_(todayKey_(), lp) < 60 ? 'warn' : true) : 'warn', 'Jadual gaji',
-        lp ? 'Sehingga ' + lp + (diffDays_(todayKey_(), lp) < 60 ? '. Masukkan tarikh gaji tahun hadapan.' : '') : 'Kosong. Buka Kewangan sekali untuk mengisi jadual.');
+        lp ? 'Sehingga ' + lp + (diffDays_(todayKey_(), lp) < 60 ? '. Masukkan tarikh gaji tahun hadapan.' : '') : 'Kosong. Buka Bajet sekali untuk mengisi jadual.');
       var sg = modRows_('sumberGaji').filter(function (g) { return g.active !== 'Tidak'; });
-      add(sg.length ? true : 'warn', 'Sumber pendapatan', sg.length ? sg.length + ' aktif' : 'Belum ditetapkan. Kewangan > Sumber pendapatan.');
-    } catch (eK) { add('warn', 'Kewangan', eK.message); }
+      add(sg.length ? true : 'warn', 'Sumber pendapatan', sg.length ? sg.length + ' aktif' : 'Belum ditetapkan. Bajet > Urus > Sumber pendapatan.');
+    } catch (eK) { add('warn', 'Bajet', eK.message); }
 
     // 9. Kuota e-mel hari ini
     try { var q = MailApp.getRemainingDailyQuota(); add(q > 5 ? true : 'warn', 'Kuota e-mel', q + ' e-mel lagi hari ini'); } catch (e) {}

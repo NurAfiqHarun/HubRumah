@@ -23,7 +23,7 @@
 
 // Versi fail ini. Mesti sama dengan VERSI_MODUL_ (Modul.gs) dan VERSI_UI (Index.html).
 // "Semak sistem" dalam app akan memberi amaran jika ada fail yang tertinggal versi lama.
-var VERSI_CODE_ = '2026-12-30b';
+var VERSI_CODE_ = '2026-12-30c';
 
 function prop_(k) {
   var v = (PropertiesService.getScriptProperties().getProperty(k) || '').trim();
@@ -1318,7 +1318,7 @@ function pinSemak_(who, pin) {
     MailApp.sendEmail(ownerEmail_(), 'Hub Rumah: PIN ' + who + ' salah ' + o.n + ' kali hari ini',
       'PIN ' + who + ' dimasukkan dengan salah ' + o.n + ' kali hari ini. Cubaan terakhir: ' + fmt_(new Date(), 'dd/MM/yyyy HH:mm') + '.\n' +
       'Log masuk ' + who + ' dikunci ' + pinKunciTeks_(mins * 60) + '. Peranti yang sudah log masuk tidak terjejas.\n\n' +
-      'Jika ini bukan anda atau pasangan, semak siapa yang ada URL app dan tukar PIN (Lagi > PIN).\n' +
+      'Jika ini bukan anda atau pasangan, semak siapa yang ada URL app dan tukar PIN (Lagi > PIN & peranti).\n' +
       'Untuk membuka kunci: jalankan bukaKunciPin dari editor Apps Script.');
   } catch (e) {}
   return { success: false, lockSec: mins * 60, message: 'Terlalu banyak PIN salah. Log masuk ' + who + ' dikunci ' + pinKunciTeks_(mins * 60) + '.' };

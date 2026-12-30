@@ -1752,7 +1752,7 @@
           <button onclick="pinKey('7')">7</button><button onclick="pinKey('8')">8</button><button onclick="pinKey('9')">9</button>
           <button class="ghost" onclick="pinTukarOrang()">Tukar</button><button onclick="pinKey('0')">0</button><button class="ghost" onclick="pinKey('del')" aria-label="Padam">⌫</button>
         </div>
-        <div class="pin-help">Diingat selama 30 hari pada peranti ini.<br>Lupa PIN? Minta pasangan tukar PIN anda di Lagi → PIN.</div>
+        <div class="pin-help">Diingat selama 30 hari pada peranti ini.<br>Lupa PIN? Minta pasangan tukar PIN anda di Lagi &gt; PIN &amp; peranti.</div>
       </div>
     </div>
   </div>
@@ -2190,7 +2190,7 @@
       if (!el || !tgStat) return;
       var t = tgStat, h = '';
       if (!t.tokenSet) {
-        h = '<div class="mod-row" style="margin:0 0 10px;">Bot membolehkan anda dan isteri menambah barang, menambah tugasan, melihat senarai dan menerima ringkasan harian terus dari Telegram.</div>' +
+        h = '<div class="mod-row" style="margin:0 0 10px;">Dari Telegram, anda dan isteri boleh tambah barang dan tugasan, lihat senarai dan terima ringkasan harian.</div>' +
           '<ol class="install-steps">' +
           '<li>Dalam Telegram, cari <b>@BotFather</b> dan hantar <b>/newbot</b>.</li>' +
           '<li>Beri nama (cth. <i>Hub Rumah</i>) dan nama pengguna yang berakhir dengan <b>bot</b> (cth. <i>hubrumah_keluarga_bot</i>).</li>' +
@@ -2226,7 +2226,7 @@
               return '<option value="' + o[0] + '"' + (t.digestTo === o[0] ? ' selected' : '') + '>' + o[1] + '</option>'; }).join('') + '</select></div>';
         } else {
           h += '<div class="g-row"><div class="g-ic">👨‍👩‍👧</div><div class="g-t"><b>Belum disambungkan</b><span>' +
-            (meOn ? 'Tambah bot ke group keluarga untuk melihat setiap perubahan di satu tempat' : 'Sambung Telegram anda di atas dahulu') + '</span></div>' +
+            (meOn ? 'Tambah bot ke group keluarga supaya setiap perubahan dimaklumkan di situ' : 'Sambung Telegram anda di atas dahulu') + '</span></div>' +
             (meOn ? '<button class="btn btn-add" style="width:auto; min-height:34px; padding:6px 12px;" onclick="tgSambungGroup()">Sambung group</button>' : '') + '</div>';
         }
         h += '</div>';
@@ -2244,7 +2244,7 @@
           h += '<div class="lbl" style="margin:4px 0 6px;">Notifikasi saya</div><div class="g" style="background:var(--surface); margin-bottom:12px;">' + NT.map(function(n) {
             return '<label class="g-row" style="cursor:pointer;"><div class="g-ic">' + n[1] + '</div><div class="g-t"><b>' + n[2] + '</b><span>' + n[3] + '</span></div>' +
               '<input type="checkbox" ' + (off[n[0]] ? '' : 'checked') + ' data-n="' + n[0] + '" onchange="tgNotifTukar(this.dataset.n, this.checked)" style="width:22px; height:22px; flex-shrink:0;"></label>';
-          }).join('') + '<div class="g-row"><div class="g-t"><span>Ringkasan harian ditetapkan dalam Peringatan harian. Vaksin, bil dan tarikh akhir lain masuk dalam ringkasan harian.</span></div></div></div>';
+          }).join('') + '<div class="g-row"><div class="g-t"><span>Vaksin, bil dan tarikh akhir lain masuk dalam ringkasan harian, yang ditetapkan dalam Lagi &gt; Peringatan harian.</span></div></div></div>';
           var rt = t.runtime || { ms: 0, runs: 0 }, mins = rt.ms / 60000, pct = Math.min(100, mins / 90 * 100);
           h += '<div class="lbl" style="margin:4px 0 6px;">Status bot</div><div class="g" style="background:var(--surface); margin-bottom:12px;">' +
             '<div class="g-row"><div class="g-ic ' + (t.lastPoll ? 'ok' : '') + '">🔄</div><div class="g-t"><b>Semakan terakhir</b><span>' + esc(t.lastPoll || 'Belum pernah') + '</span></div></div>' +
@@ -2262,7 +2262,7 @@
         h += '<details><summary class="mod-row" style="cursor:pointer; font-weight:600; color:var(--ink-2);">Arahan bot</summary><div class="mod-row" style="line-height:1.7;">' +
           '<b>/hariini</b>: ringkasan hari ini<br><b>/beli</b> susu, roti: tambah ke senarai beli<br><b>/senarai</b>: senarai beli, tekan untuk tanda dibeli<br>' +
           '<b>/tugas</b> buang sampah esok: tambah tugasan (hari ini, esok, lusa, 25/12)<br><b>/tugasan</b>: tugasan anda, tekan untuk tanda siap</div></details>' +
-          '<div class="mod-row">Ringkasan harian melalui Telegram dihidupkan dalam kad Peringatan harian di atas. Ringkasan peribadi isteri dan ringkasan group tidak mengandungi bajet. Dalam group, arahan boleh ditaip oleh anda dan isteri sahaja.</div>' +
+          '<div class="mod-row">Ringkasan harian melalui Telegram dihidupkan dalam Lagi &gt; Peringatan harian. Ringkasan peribadi isteri dan ringkasan group tidak mengandungi bajet. Dalam group, arahan boleh ditaip oleh anda dan isteri sahaja.</div>' +
           '<div class="mod-actions" style="justify-content:flex-start;"><button class="btn btn-edit" id="btnTgCek" onclick="tgSemak()">Semak sekarang</button>' +
           '<button class="btn btn-edit" id="btnTgSetup" onclick="tgSetup()">Sambungkan bot semula</button></div><div id="tgDiag"></div>';
       }
@@ -3036,7 +3036,7 @@
     }
 
     function padamWishlist(id) {
-      if (confirm("Adakah anda pasti mahu memadam item ini?")) {
+      if (confirm("Padam item ini?")) {
         rpc('deleteWishlist', [id], function() { muatWishlist(); });
       }
     }
@@ -3262,7 +3262,7 @@
       if (!n) {
         h += DK.items.some(function(i) { return i.kind !== 'Sekali'; })
           ? '<div class="empty-state">Tiada barang sepadan.</div>'
-          : '<div class="empty-state dk-empty"><b>Dapur masih kosong</b>Tambah barang yang biasa ada di rumah. Tandakan Ada, Sikit atau Habis dengan satu sentuhan.<br><button class="btn btn-add" style="width:auto; margin-top:12px;" onclick="dkBorang()">＋ Tambah barang</button></div>';
+          : '<div class="empty-state dk-empty"><b>Dapur masih kosong</b>Tambah barang yang biasa ada di rumah, kemudian tandakan Ada, Sikit atau Habis.<br><button class="btn btn-add" style="width:auto; margin-top:12px;" onclick="dkBorang()">＋ Tambah barang</button></div>';
       }
       box.innerHTML = h;
     }
@@ -3662,7 +3662,7 @@
           return '<div class="g-row"><div class="g-ic">🧾</div><div class="g-t"><b>' + esc(t.store || 'Dapur') + '</b><span>' + pendek(t.date) + (t.who ? ' · ' + esc(t.who) : '') + (n ? ' · ' + n + ' barang' : '') + '</span></div><b class="g-v">' + dkRm(t.amount) + '</b></div>';
         }).join('') : '<div class="g-row"><div class="g-t"><span>Belum ada rekod. Tekan Selesai Beli dalam tab Beli selepas membeli-belah.</span></div></div>') + '</div></section>';
       h += '<section class="sec"><div class="lbl"><span>Telegram</span></div><div class="g"><button class="g-row" onclick="lagiBuka(\'telegram\')">' +
-        '<div class="g-ic">' + DK_TG + '</div><div class="g-t"><b>' + (DK.group ? 'Dihantar ke group keluarga' : 'Group keluarga belum disambung') + '</b><span>Bot Telegram dan group diurus dalam Lagi > Tetapan > Bot Telegram</span></div><span class="chev">›</span></button></div></section>';
+        '<div class="g-ic">' + DK_TG + '</div><div class="g-t"><b>' + (DK.group ? 'Dihantar ke group keluarga' : 'Group keluarga belum disambung') + '</b><span>Bot Telegram dan group diurus dalam Lagi > Bot Telegram & notifikasi</span></div><span class="chev">›</span></button></div></section>';
       h += '<div class="upload-hint" style="margin:0 4px 16px;">Belanja dapur disimpan dalam Bajet (kategori Dapur). Transaksi kategori Dapur yang dimasukkan terus dalam Bajet juga dikira di sini.</div>';
       return h;
     }
@@ -3804,7 +3804,7 @@
       var editId = document.getElementById("editEventId").value;
       if (!editId) return;
       var siri = document.getElementById("scopeGroup").style.display !== 'none' && document.getElementById("newScope").value === 'semua';
-      if (confirm(siri ? "Padam SEMUA acara dalam siri berulang ini?" : "Adakah anda pasti mahu memadam acara ini daripada kalendar?")) {
+      if (confirm(siri ? "Padam SEMUA acara dalam siri berulang ini?" : "Padam acara ini daripada kalendar?")) {
         var btn = document.getElementById("btnDeleteEvent");
         btn.disabled = true; btn.innerText = "Memadam...";
         rpc('deleteSharedEvent', [{
@@ -3836,7 +3836,7 @@
       if (d.location) { document.getElementById("newLocation").value = d.location; filled.push("lokasi"); }
       alert(filled.length
         ? "Diisi automatik: " + filled.join(", ") + ".\nSila semak dan betulkan sebelum menyimpan."
-        : "Tiada maklumat acara dapat dikesan. Sila isi secara manual.");
+        : "Tiada maklumat acara dapat dikesan. Sila isi sendiri.");
     }
 
     function prosesOCR() {
@@ -4266,7 +4266,7 @@
           }).join('') + '</select>';
           break;
         case 'recipe':
-          if (!RESEPI_LIST.length) return '<div class="form-group"><div class="upload-hint">📖 Belum ada resepi. Tambah resepi dalam modul Resepi untuk memilih menu dengan sekali tekan.</div></div>';
+          if (!RESEPI_LIST.length) return '<div class="form-group"><div class="upload-hint">📖 Belum ada resepi. Tambah dalam Dapur > Resepi, kemudian pilih di sini.</div></div>';
           inp = '<select id="' + id + '" onchange="pilihResepiMenu(this.value)"><option value="">Tulis sendiri (tanpa resepi)</option>' +
             RESEPI_LIST.slice().sort(byKey('title')).map(function(r) { return '<option value="' + esc(r.id) + '"' + (r.id === formCtx.values.recipeId ? ' selected' : '') + '>' + esc(r.title) + (r.category ? ' (' + esc(r.category) + ')' : '') + '</option>'; }).join('') + '</select>';
           break;
@@ -5144,7 +5144,7 @@
 
     // ---------- SISTEM & SANDARAN ----------
     // Mesti sama dengan VERSI_CODE_ (Code.gs) dan VERSI_MODUL_ (Modul.gs)
-    var VERSI_UI = '2026-12-30b';
+    var VERSI_UI = '2026-12-30c';
     var bkData = null;
 
     function muatSandaran() {
@@ -6094,7 +6094,7 @@
         h += '<div id="rkKen">' + rkKenHtml(c) + '</div>';
         h += '<div class="form-group"><label>' + (c.type === 'Pendapatan' ? 'Masuk ke akaun' : 'Dibayar dari akaun') + '</label><select onchange="rkCtx.account=this.value">' +
           accOpt(c.account, accs) + '</select>' +
-          (!accs.length ? '<div class="upload-hint">Tiada akaun lagi. Tambah di Bajet → Akaun untuk menjejak baki.</div>' : '') + '</div>';
+          (!accs.length ? '<div class="upload-hint">Tiada akaun lagi. Tambah di Bajet > Akaun untuk menjejak baki.</div>' : '') + '</div>';
       }
       h += '<div class="form-row"><div class="form-group"><label>Tarikh</label><input type="date" value="' + esc(c.date) + '" max="' + getTodayKey() + '" onchange="rkCtx.date=this.value"></div>' +
         (c.type === 'Pindahan' ? nota : '') + '</div>';
@@ -6421,7 +6421,7 @@
     function tgsTabung(id) {
       rpc('tugasTabung', [id], function(r) {
         toast(r.existed ? 'Tabung sudah wujud' : '🎯 Tabung dicipta');
-        if (r.needAccount) showWarn('🎯 Tabung dicipta. Pilih akaun simpanannya dalam Bajet › Tabung & sasaran.');
+        if (r.needAccount) showWarn('🎯 Tabung dicipta. Pilih akaun simpanannya dalam Bajet > Urus > Tabung & sasaran.');
         muatTugasan();
       });
     }
@@ -6672,7 +6672,7 @@
       var html = '<div style="display:flex; gap:12px; align-items:flex-start; margin-bottom:12px;">' +
         '<img src="' + esc(preview) + '" alt="Resit" onclick="bukaGambar(this.src)" style="width:64px; height:84px; object-fit:cover; border-radius:10px; border:1px solid var(--line); cursor:zoom-in; flex-shrink:0;">' +
         '<div class="mod-row" style="margin:0;">' + (r.items && r.items.length ? '✅ ' + r.items.length + ' barang dikenal pasti. Semak nama dan harga, nyahtanda yang salah, kemudian simpan.' :
-          '⚠️ Barang tidak dapat dikenal pasti dengan jelas. Isi jumlah sahaja, atau tambah barang secara manual.') + '</div></div>' +
+          '⚠️ Barang tidak dapat dikenal pasti dengan jelas. Isi jumlah sahaja, atau tambah barang sendiri.') + '</div></div>' +
         '<div class="form-group"><label>Kedai</label><input type="text" id="rsStore" value="' + esc(r.store || '') + '" maxlength="200"></div>' +
         '<div class="form-row"><div class="form-group"><label>Tarikh</label><input type="date" id="rsDate" value="' + esc(r.date || getTodayKey()) + '" max="' + getTodayKey() + '"></div>' +
         '<div class="form-group"><label>Jumlah (RM)</label><input type="number" id="rsTotal" step="0.01" min="0" inputmode="decimal" value="' + (r.total !== '' && r.total != null ? Number(r.total).toFixed(2) : '') + '"></div></div>' +
@@ -6782,7 +6782,7 @@
               var body = document.getElementById('formBody');
               if (!body) return;
               var note = '<div class="readonly-note" style="display:block;">' +
-                (r.warning ? '⚠️ ' + esc(r.warning) : '✅ Diekstrak daripada ' + esc(r.platform) + ': ' + (r.ingredients || []).length + ' bahan, ' + n + ' langkah. Semak dan betulkan sebelum simpan.') + '</div>';
+                (r.warning ? '⚠️ ' + esc(r.warning) : '✅ Dibaca daripada ' + esc(r.platform) + ': ' + (r.ingredients || []).length + ' bahan, ' + n + ' langkah. Semak dan betulkan sebelum simpan.') + '</div>';
               if (r.caption && (r.warning || r.platform !== 'Laman web')) note += '<details style="margin-bottom:12px;"><summary style="cursor:pointer; font-size:0.8rem; font-weight:600; color:var(--ink-2);">Lihat kapsyen asal</summary><div style="white-space:pre-wrap; font-size:0.8rem; color:var(--muted); margin-top:6px; max-height:200px; overflow:auto;">' + esc(r.caption) + '</div></details>';
               body.insertAdjacentHTML('afterbegin', note);
             }, 50);
@@ -8049,7 +8049,7 @@
           n++; var id = 'q' + n;
           return '<div class="rd-item"><div class="rd-item-t"><b>' + n + '.</b> ' + esc(q) + '</div><textarea rows="2" class="rd-nota" maxlength="500" placeholder="Jawapan & nota" onchange="rdQA(\'' + id + '\', this.value)">' + esc(qa[id] || '') + '</textarea></div>'; }).join('') + '</div></section>';
       });
-      h += '<section class="sec"><div class="g pad rd-amaran"><b>⛔ 3 kesilapan besar yang mematikan kuasa nego</b><ol><li>Terlalu teruja di depan ejen.</li><li>Bayar booking sebelum syarat bertulis disahkan dalam ATP.</li><li>Tawar 20%–30% lebih rendah tanpa justifikasi kukuh.</li></ol></div></section>';
+      h += '<section class="sec"><div class="g pad rd-amaran"><b>⛔ Kesilapan yang melemahkan rundingan</b><ol><li>Terlalu teruja di depan ejen.</li><li>Bayar booking sebelum syarat bertulis disahkan dalam ATP.</li><li>Tawar 20%–30% lebih rendah tanpa justifikasi kukuh.</li></ol></div></section>';
       var tot = rdBaikiTot(a), off = a.tawaran || (a.price ? Math.floor((Number(a.price) - tot) / 1000) * 1000 : '');
       h += '<section class="sec"><div class="lbl"><span>Skrip WhatsApp</span></div><div class="g pad"><div class="rd-row"><div class="form-group rd-half"><label>Harga tawaran sasaran (RM)</label>' +
         '<input type="text" inputmode="decimal" value="' + esc(off) + '" onchange="rdUbah(function(h){ h.tawaran = Number(String(this.value).replace(/[^0-9.]/g, \'\')) || \'\'; }.bind(this), true)"></div>' +
@@ -8667,7 +8667,7 @@ var WHO_P = {"WFA_B":[[0,2.5,2.9,3.3,3.9,4.3],[1,3.4,3.9,4.5,5.1,5.7],[2,4.4,4.9
     var KS_ST = { diberi: ['ok', '✓ Diberi'], perlu: ['soon', 'Perlu diambil'], tertunggak: ['late', 'Tertunggak'], akan: ['', ''], skip: ['', 'Tidak berkenaan'] };
     function ksVkHtml() {
       var V = KS.vaksin || [];
-      if (!V.length) return emptyMsg('Tiada anak dengan tarikh lahir. Tambah anak dalam Lagi › Anak supaya jadual vaksin dijana.') + '<div style="text-align:center;"><button class="btn btn-edit" onclick="bukaModul(\'anak\')">Buka Anak</button></div>';
+      if (!V.length) return emptyMsg('Tiada anak dengan tarikh lahir. Tambah anak dalam Lagi > Anak supaya jadual vaksin dijana.') + '<div style="text-align:center;"><button class="btn btn-edit" onclick="bukaModul(\'anak\')">Buka Anak</button></div>';
       var cur = V.find(function(a) { return a.name === modState.ksChild; }) || V[0];
       var h = V.length > 1 ? '<div class="filter-owner-bar" style="margin-bottom:12px;">' + V.map(function(a) {
         return '<button class="filter-btn ' + (a === cur ? 'active' : '') + '" data-n="' + esc(a.name) + '" onclick="modState.ksChild=this.dataset.n; renderModul();">🧒 ' + esc(a.name) + (a.late ? ' <span class="pill late" style="font-size:.66rem;">' + a.late + '</span>' : '') + '</button>'; }).join('') + '</div>' : '';
@@ -8867,7 +8867,7 @@ var WHO_P = {"WFA_B":[[0,2.5,2.9,3.3,3.9,4.3],[1,3.4,3.9,4.5,5.1,5.7],[2,4.4,4.9
           (p.policyNo ? '<div><span>Insurans</span>' + esc(p.insurer || '') + ' ' + ksMask(p.policyNo, p.id + 'po') + ' <a href="#" onclick="ksLihat(\'' + esc(p.id) + 'po\'); return false;">lihat</a></div>' : '') +
           (p.emergency ? '<div><span>Hubungi</span>' + esc(p.emergency) + '</div>' : '') + '</div>';
       }).join('');
-      showInfo('🚑 Kad kecemasan', h + '<div class="upload-hint" style="margin-top:10px;">Kecemasan: hubungi 999. Isi maklumat dalam Kesihatan › Profil.</div>');
+      showInfo('🚑 Kad kecemasan', h + '<div class="upload-hint" style="margin-top:10px;">Kecemasan: hubungi 999. Isi maklumat dalam Kesihatan > Profil.</div>');
     }
     // Q8: ringkasan untuk profil Anak
     function ksAnakHtml(name) {
@@ -8907,7 +8907,7 @@ var WHO_P = {"WFA_B":[[0,2.5,2.9,3.3,3.9,4.3],[1,3.4,3.9,4.5,5.1,5.7],[2,4.4,4.9
           Object.keys(bySrc).map(function(k) {
             return '<details><summary><b>' + esc(k) + '</b> (' + bySrc[k].length + ')</summary>' + bySrc[k].map(function(x) {
               return '<div class="tb-mv"><span>' + esc(x.t) + (x.d ? ' · ' + esc(fd(x.d)) : '') + '</span>' + (x.u ? '<a href="' + esc(x.u) + '" target="_blank" rel="noopener noreferrer">Buka</a>' : '') + '</div>'; }).join('') + '</details>';
-          }).join('') + '<div class="upload-hint">Fail ini kekal dalam modul asalnya (Kenderaan, Selenggara, Diari Rumah…). Senarai ini hanya memudahkan carian.</div></div></section>';
+          }).join('') + '<div class="upload-hint">Fail ini kekal dalam modul asalnya (Kenderaan, Selenggara, Diari Rumah…).</div></div></section>';
       }
       return h;
     }
@@ -9170,7 +9170,7 @@ var WHO_P = {"WFA_B":[[0,2.5,2.9,3.3,3.9,4.3],[1,3.4,3.9,4.5,5.1,5.7],[2,4.4,4.9
         var da = String(a.targetDate || '9'), db = String(b.targetDate || '9');
         return da < db ? -1 : da > db ? 1 : String(a.item).localeCompare(String(b.item));
       });
-      if (!all.length) return h + '<div class="empty-state">🎁<br>Belum ada hajat. Tekan ＋ Barang untuk tambah barang yang ingin dibeli.</div>';
+      if (!all.length) return h + '<div class="empty-state">🎁<br>Wishlist masih kosong. Tekan ＋ Barang untuk tambah barang yang ingin dibeli.</div>';
       if (!list.length) return h + emptyMsg(dibeli ? 'Belum ada yang dibeli.' : 'Tiada item dalam tapisan ini.');
       return h + '<div class="wl-grid">' + list.map(wlKad).join('') + '</div>';
     }
@@ -9211,7 +9211,7 @@ var WHO_P = {"WFA_B":[[0,2.5,2.9,3.3,3.9,4.3],[1,3.4,3.9,4.5,5.1,5.7],[2,4.4,4.9
       if (!confirm('Cipta tabung "' + r.item + '" dengan sasaran ' + rmS(r.estimate) + '?')) return;
       rpc('wlTabung', [id], function(x) {
         toast('Tabung dicipta dalam Bajet'); logAct('Wishlist', 'jadikan tabung', r.item); TABUNG = null;
-        wlMuat(function() { renderModul(); if (x.needAccount) alert('Pilih "Akaun simpanan" bagi tabung ini dalam Bajet > Tabung & Sasaran sebelum mula menyimpan.'); });
+        wlMuat(function() { renderModul(); if (x.needAccount) alert('Pilih "Akaun simpanan" bagi tabung ini dalam Bajet > Urus > Tabung & sasaran sebelum mula menyimpan.'); });
       });
     }
     function wlSimpanTabung(gid) {
