@@ -20,7 +20,7 @@
  * Lajur Sheet mengikut susunan medan; menyisip di tengah akan menyebabkan data lama tersalah lajur.
  */
 
-var VERSI_MODUL_ = '2026-12-30a';   // mesti sama dengan VERSI_CODE_ (Code.gs) dan VERSI_UI (Index.html)
+var VERSI_MODUL_ = '2026-12-30b';   // mesti sama dengan VERSI_CODE_ (Code.gs) dan VERSI_UI (Index.html)
 
 var EXP_CATS_ = ['Dapur', 'Anak', 'Bil', 'Kenderaan', 'Rumah', 'Makan Luar', 'Kesihatan', 'Pendidikan', 'Lain-lain'];
 var DAYS_MY_ = ['Isnin', 'Selasa', 'Rabu', 'Khamis', 'Jumaat', 'Sabtu', 'Ahad'];
@@ -867,13 +867,13 @@ function billPaid(id, date, who, amount, account, due0) {
     var amt = amount === '' || amount == null ? Number(o.amount) || 0 : Number(amount);
     if (!isFinite(amt) || amt < 0) throw new Error('Jumlah tidak sah.');
     who = PIN_WHO_.indexOf(who) > -1 ? who : CURRENT_WHO_;
-    modInsert_('belanja', { date: dkey, category: o.category || 'Bil', amount: amt, note: o.title, who: who,
+    var tid = modInsert_('belanja', { date: dkey, category: o.category || 'Bil', amount: amt, note: o.title, who: who,
                             type: 'Perbelanjaan', pocket: 'Bersama', account: account || o.autoAccount || defaultAccount_(who),
                             ref: 'BIL:' + o.id + ':' + (o.due || dkey) });
     if (o.due) fixAnchor_(o, 'due');
     o.due = addCycle_(o.due || dkey, o.cycle, o.anchor);
     modWriteObj_('bil', row, o);
-    return { success: true, next: o.due };
+    return { success: true, next: o.due, id: tid };
   });
 }
 
@@ -6476,12 +6476,12 @@ function hutangPaid(id, date, amount, account, lihat) {
     var h = modFindObj_('hutang', id), amt = Number(amount) || Number(h.monthly) || 0;
     if (!(amt > 0)) throw new Error('Jumlah tidak sah.');
     if (lihat != null && String(lihat) !== (h.lastPaid || '') + '|' + h.balance) throw new Error('Ansuran ini sudah direkod atau hutang telah dikemas kini. Semak baki terkini dahulu.');
-    modInsert_('belanja', { date: dkey, amount: amt, category: 'Ansuran & Hutang', note: h.title, type: 'Perbelanjaan', pocket: 'Bersama',
+    var tid = modInsert_('belanja', { date: dkey, amount: amt, category: 'Ansuran & Hutang', note: h.title, type: 'Perbelanjaan', pocket: 'Bersama',
                             who: CURRENT_WHO_, account: account || defaultAccount_(CURRENT_WHO_), ref: 'HUTANG:' + h.id + ':' + dkey.substring(0, 7) });
     if (h.balance !== '') h.balance = Math.max(0, r2_(Number(h.balance) - amt));
     h.lastPaid = dkey;
     modWriteObj_('hutang', row, h);
-    return { success: true, balance: h.balance };
+    return { success: true, balance: h.balance, id: tid };
   });
 }
 
@@ -7010,7 +7010,7 @@ function tgCallback_(q) {
       note = rr.success ? 'Direkod' : 'Gagal';
       if (rr.success) view = { text: '✅ RM ' + Number(pr.total).toFixed(2) + ' · ' + pr.cat + ' · ' + (pr.store || 'Resit') + '\nKategori salah? Tekan untuk tukar:', kb: tgKatButtons_(rr.id, pr.cat) };
     }
-  } else if (/^n[bmpx]:/.test(d)) {
+  } else if (/^n[bmpxlu]:/.test(d)) {
     if (chat.type !== 'private') note = 'Hanya dalam sembang peribadi.';
     else { var nh = ntButang_(d, who); note = nh.note; view = nh.view || null; }
   } else if (d.indexOf('km:') === 0) {
@@ -7207,7 +7207,7 @@ function ntTerima_(who, bank, peranti, text) {
     kembar = rows.some(function (x) { return x.bank === bank && x.jenis === o.jenis && x.nama === o.nama; });
     // Keluar dari satu akaun dan masuk ke akaun lain dalam masa 15 minit: mungkin pindahan sendiri
     var arah = function (x) { return x.jenis === 'masuk' || x.jenis === 'reload' && x.bank === 'tng' ? 1 : x.jenis === 'tanya' || x.jenis === 'tunai' ? 0 : -1; };
-    var p = rows.filter(function (x) { return x.bank !== bank && !x.pasangan && x.status !== 'gabung' && x.status !== 'abai' && x.jenis !== 'tunai' && arah(x) * arah(o) === -1; }).pop();
+    var p = rows.filter(function (x) { return x.bank !== bank && !x.pasangan && !NT_BAYAR_RE_.test(x.ke) && x.status !== 'gabung' && x.status !== 'abai' && x.jenis !== 'tunai' && arah(x) * arah(o) === -1; }).pop();
     if (p && p.txn && (p.jenis === 'reload' || p.jenis === 'sendiri') && arah(o) === 1 && p.ke === akaun) o.status = 'gabung';   // sebelah lagi sudah direkod sebagai pindahan
     else if (p) {
       o.pasangan = p.id;
@@ -7242,19 +7242,85 @@ function ntRagu_(o) {
   if (!o.nama) return 'Nama tidak dapat dibaca';
   if (ntSama_(o)) return 'Sudah ada rekod yang sama';
   if (o.jenis === 'masuk') return modRows_('sumberGaji').some(function (g) { return g.active !== 'Tidak' && r2_(g.amount) === o.jumlah; }) ? 'Mungkin gaji yang direkod automatik' : '';
-  var b = ntBil_(o);
-  return b ? 'Mungkin ' + b + '. Jika ya, tanda dibayar dalam app dan tekan Abaikan di sini' : '';
+  var c = ntCalon_(o), belum = c.filter(function (x) { return !x.sudah; });
+  return belum.length ? 'Mungkin bayaran ' + (belum[0].s > 1 ? belum[0].nama : 'bil') : c.length ? c[0].nama + ' sudah ditanda dibayar' : '';
 }
-// Bil atau ansuran yang ditanda dibayar dalam app juga mencipta belanja: jangan rekod dua kali
-function ntBil_(o) {
-  var n = o.nama.toLowerCase(), kena = function (tajuk, amt) {
+// Bil atau ansuran yang mungkin dibayar oleh transaksi ini, paling sepadan dahulu. Menandanya dibayar juga mencipta belanja,
+// jadi transaksi itu tidak boleh direkod sebagai belanja biasa sekali lagi.
+var NT_BAYAR_RE_ = /^(?:BIL|HUTANG):/;   // o.ke bagi notifikasi yang ditanda sebagai bayaran bil: keadaan sebelum bayaran, untuk Batal
+var NT_ALIAS_ = [/\btnb\b|tenaga nasional|mytnb/i, /air selangor|syabas/i, /unifi|telekom malaysia|\btm\b/i, /celcom|\bdigi\b/i, /maxis|hotlink/i,
+                 /indah water|\biwk\b/i, /astro/i, /u ?mobile/i, /\bptptn\b|perbadanan tabung pendidikan/i];
+function ntCalon_(o) {
+  if (o.jenis !== 'belanja' && o.jenis !== 'tanya' || ntPindah_(o)) return [];
+  var n = o.nama.toLowerCase().trim(), ing = ntBilIngat_(o.who)[n] || '', hari = o.masa.substring(0, 10), out = [];
+  var nama = function (tajuk) {
     var t = String(tajuk || '').toLowerCase().trim();
-    return Number(amt) > 0 && r2_(amt) === o.jumlah || t.length >= 3 && (' ' + n + ' ').indexOf(' ' + t + ' ') > -1 || n.length >= 3 && (' ' + t + ' ').indexOf(' ' + n + ' ') > -1;
+    return t.length >= 3 && (' ' + n + ' ').indexOf(' ' + t + ' ') > -1 || n.length >= 3 && (' ' + t + ' ').indexOf(' ' + n + ' ') > -1 ||
+           NT_ALIAS_.some(function (re) { return re.test(n) && re.test(t); });
   };
-  var b = modRows_('bil').filter(function (x) { return x.active !== 'Dihentikan' && kena(x.title, x.amount); })[0];
-  if (b) return 'bil ' + b.title;
-  var h = modRows_('hutang').filter(function (x) { return x.balance !== 0 && kena(x.title, x.monthly); })[0];
-  return h ? 'ansuran ' + h.title : '';
+  var markah = function (id, tajuk, amt) { return (ing === id ? 8 : 0) + (nama(tajuk) ? 4 : 0) + (Number(amt) > 0 && r2_(amt) === o.jumlah ? 2 : 0); };
+  var bil = modRows_('bil').filter(function (b) { return b.active !== 'Dihentikan'; });
+  bil.forEach(function (b) { var m = markah(b.id, b.title, b.amount); if (m) out.push({ id: b.id, s: m, nama: 'bil ' + b.title, due: b.due || '', nilai: Number(b.amount) || 0 }); });
+  modRows_('hutang').forEach(function (h) {
+    if (h.balance !== '' && !(Number(h.balance) > 0)) return;
+    var m = markah(h.id, h.title, h.monthly); if (m) out.push({ id: h.id, s: m, nama: 'ansuran ' + h.title, due: h.dueDate || '', nilai: Number(h.monthly) || 0 });
+  });
+  if (out.some(function (x) { return x.s >= 4; })) out = out.filter(function (x) { return x.s >= 4; });   // nama sepadan: abaikan yang hanya sama jumlah
+  // Syarikat utiliti tetapi tiada bil yang sepadan: tawarkan bil yang hampir tiba. '-' = pengguna sudah memilih belanja biasa.
+  if (!out.length && o.kat === 'Bil' && ing !== '-') {
+    bil.forEach(function (b) { if (b.due && b.due <= addDays_(hari, 35)) out.push({ id: b.id, s: 1, nama: 'bil ' + b.title, due: b.due, nilai: Number(b.amount) || 0 }); });
+  }
+  out.forEach(function (x) { x.sudah = ntSudahBayar_(x.id, x.due, hari); });
+  if (out.length && out[0].s === 1) out = out.filter(function (x) { return !x.sudah; });
+  return out.sort(function (a, b) { return b.s - a.s || (a.due < b.due ? -1 : a.due > b.due ? 1 : 0); }).slice(0, 4);
+}
+// Tarikh bayaran yang sudah direkod untuk kitaran ini, atau ''. Dalam 3 hari: bayaran yang sama. Lebih lama (hingga 20 hari):
+// sama hanya jika tarikh akhir seterusnya masih jauh, supaya bayaran lewat tidak menghalang bil berikutnya.
+function ntSudahBayar_(id, due, hari) {
+  var dari = addDays_(hari, due && due <= addDays_(hari, 10) ? -3 : -20);
+  var t = modRows_('belanja').filter(function (t) { return NT_BAYAR_RE_.test(t.ref || '') && t.ref.split(':')[1] === String(id) && t.date >= dari && t.date <= addDays_(hari, 1); }).pop();
+  return t ? t.date : '';
+}
+// Nama dalam notifikasi -> bil yang dipilih kali pertama. Diingat bagi setiap orang.
+function ntBilIngat_(who) { try { return JSON.parse(prop_('NOTIF_BIL_' + who.toUpperCase()) || '{}') || {}; } catch (e) { return {}; } }
+function ntBilIngatSet_(o, id) {
+  var n = o.nama.toLowerCase().trim(); if (!n) return;
+  var p = ntBilIngat_(o.who), k;
+  delete p[n]; if (id) p[n] = id;
+  while ((k = Object.keys(p)).length > 60) delete p[k[0]];
+  props_().setProperty('NOTIF_BIL_' + o.who.toUpperCase(), JSON.stringify(p));
+}
+function ntBayar_(o, id) {
+  var hutang = modFindObj_('hutang', id), bil = hutang ? null : modFindObj_('bil', id), x = hutang || bil;
+  if (!x) return { note: 'Bil itu sudah tiada', view: ntPaparan_(o) };
+  var sudah = ntSudahBayar_(id, (hutang ? x.dueDate : x.due) || '', o.masa.substring(0, 10));
+  if (sudah) return { note: 'Sudah ditanda dibayar pada ' + fmt_(parseDateKey_(sudah), 'dd/MM'), view: ntPaparan_(o) };
+  var acc = ntAkaunGuna_(o), r = hutang ? hutangPaid(id, o.masa.substring(0, 10), o.jumlah, acc) : billPaid(id, o.masa.substring(0, 10), o.who, o.jumlah, acc);
+  if (!r.success) return { note: str_('Gagal: ' + r.message, 180) };
+  o.ke = hutang ? ['HUTANG', id, hutang.lastPaid || '', hutang.balance, r.balance].join(':') : ['BIL', id, bil.due || '', r.next || ''].join(':');
+  o.status = 'direkod'; o.txn = r.id; ntTulis_(o);
+  // Kod notifikasi, supaya notifikasi lain tidak menganggap rekod ini dibuat secara manual
+  var t = modFindObj_('belanja', r.id), row = t && findRow_(getSheet_(modCfg_('belanja')), r.id);
+  if (row) { t.tel = o.id.replace(/[^a-z0-9]/g, ''); modWriteObj_('belanja', row, t); }
+  ntBilIngatSet_(o, id);
+  var an = ntNamaAkaun_(acc);
+  return { note: 'Ditanda dibayar', view: { text: '✅ ' + (hutang ? 'Ansuran ' : 'Bil ') + x.title + ' dibayar\nRM ' + o.jumlah.toFixed(2) + (an ? ' · ' + an : '') +
+    (hutang ? (r.balance !== '' ? '\nBaki hutang: RM ' + Number(r.balance).toFixed(2) : '') : r.next ? '\nTarikh akhir seterusnya: ' + fmt_(parseDateKey_(r.next), 'dd/MM/yyyy') : ''),
+    kb: [[{ text: '↩️ Batal', callback_data: 'nu:' + o.id }]] } };
+}
+// Batal bayaran bil: padam belanja dan pulangkan tarikh akhir / baki, kecuali jika ia sudah diubah selepas itu
+function ntBatalBayar_(o) {
+  if (o.status !== 'direkod' || !NT_BAYAR_RE_.test(o.ke)) return { note: 'Tiada bayaran untuk dibatalkan' };
+  var k = o.ke.split(':'), key = k[0] === 'BIL' ? 'bil' : 'hutang', x = modFindObj_(key, k[1]), row = x && findRow_(getSheet_(modCfg_(key)), k[1]), pulih = false;
+  if (o.txn && modFindObj_('belanja', o.txn)) { var d = modDelete('belanja', o.txn); if (!d.success) return { note: str_('Gagal: ' + d.message, 180) }; }
+  if (row && key === 'bil' && String(x.due || '') === k[3]) { x.due = k[2]; pulih = true; }
+  if (row && key === 'hutang' && String(x.balance) === k[4]) { x.balance = k[3] === '' ? '' : Number(k[3]); x.lastPaid = k[2]; pulih = true; }
+  if (pulih) modWriteObj_(key, row, x);
+  ntBilIngatSet_(o, '');
+  o.status = 'menunggu'; o.txn = ''; o.ke = ''; ntTulis_(o);
+  var v = ntPaparan_(o);
+  v.text = '↩️ Bayaran dibatalkan.' + (pulih || !x ? '' : ' Semak ' + (key === 'bil' ? 'tarikh akhir bil ' : 'baki ') + x.title + ' dalam app.') + '\n\n' + v.text;
+  return { note: 'Dibatalkan', view: v };
 }
 // Rekod yang dibuat dengan cara lain (sendiri, resit, bil, auto-debit, gaji). Rekod daripada notifikasi lain tidak dikira.
 function ntSama_(o) {
@@ -7314,14 +7380,22 @@ function ntPaparan_(o) {
     kb.push([b(o.pasangan && o.jenis === 'masuk' ? 'Duit masuk' : 'Belanja', o.pasangan && o.jenis === 'masuk' ? 'nm' : 'nb'), b('Abaikan', 'nx')]);
   } else {
     L.push('Akaun: ' + (ntNamaAkaun_(ntAkaunGuna_(o)) || 'tiada'));
+    var calon = ntCalon_(o);
+    calon.forEach(function (x) {
+      var N = x.nama.charAt(0).toUpperCase() + x.nama.substring(1);
+      if (x.sudah) { L.push('⚠️ ' + N + ' sudah ditanda dibayar pada ' + fmt_(parseDateKey_(x.sudah), 'dd/MM') + '. Tekan Abaikan jika sama.'); return; }
+      L.push('🧾 ' + N + (x.nilai ? ' · RM ' + x.nilai.toFixed(2) : '') + (x.due ? ' · akhir ' + fmt_(parseDateKey_(x.due), 'dd/MM') : ''));
+      kb.push([{ text: '🧾 Ya, ' + str_(x.nama, 34) + ' dibayar', callback_data: 'nl:' + o.id + ':' + x.id }]);
+    });
     if (o.jenis === 'masuk') kb.push([b('✅ Rekod duit masuk', 'nm')], [b('Ini belanja', 'nb'), b('Abaikan', 'nx')]);
-    else if (o.jenis === 'belanja') kb.push([b('✅ Rekod belanja', 'nb')], [b('Ini duit masuk', 'nm'), b('Abaikan', 'nx')]);
+    else if (o.jenis === 'belanja') kb.push([b(calon.length ? 'Bukan bil, rekod belanja' : '✅ Rekod belanja', 'nb')], [b('Ini duit masuk', 'nm'), b('Abaikan', 'nx')]);
     else kb.push([b('Belanja', 'nb'), b('Duit masuk', 'nm')], [b('Abaikan', 'nx')]);
   }
   // Mungkin sudah direkod sendiri, melalui resit, auto-debit atau gaji automatik
   var sama = ntSama_(o);
+  if (sama && NT_BAYAR_RE_.test(sama.ref || '') && (calon || []).some(function (x) { return x.sudah; })) sama = null;   // sudah diberitahu di atas
   if (sama) L.push('⚠️ Sudah ada rekod RM ' + o.jumlah.toFixed(2) + ' pada ' + fmt_(parseDateKey_(sama.date), 'dd/MM') + ': ' + (sama.note || sama.category) + '. Tekan Abaikan jika sama.');
-  else if (o.sebab && o.sebab !== 'tetapan' && o.sebab !== 'Akaun tidak lengkap') L.push('Ditanya kerana: ' + o.sebab + '.');
+  else if (o.sebab && o.sebab !== 'tetapan' && o.sebab !== 'Akaun tidak lengkap' && !/sudah ditanda dibayar$/.test(o.sebab)) L.push('Ditanya kerana: ' + o.sebab + '.');
   return { text: L.join('\n'), kb: kb };
 }
 function ntSumber_(o) {
@@ -7359,16 +7433,20 @@ function ntTick_() {
   if (gagal) props_().setProperty('NOTIF_TUNGGU', '1');
 }
 
-// Butang Telegram. nb = belanja, nm = duit masuk, np = pindahan, nx = abaikan
+// Butang Telegram. nb = belanja, nm = duit masuk, np = pindahan, nl = bil atau ansuran dibayar, nu = batal bayaran bil, nx = abaikan
 function ntButang_(d, who) {
   var p = d.split(':'), aksi = p[0];
   var hasil = withLock_(20000, function () {
     var o = ntCari_(p[1]);
     if (!o || o.who !== who) return { note: 'Tidak dijumpai', view: { text: 'Notifikasi ini sudah tiada.', kb: [] } };
+    if (aksi === 'nu') return ntBatalBayar_(o);
     if (o.status === 'direkod' || o.status === 'maklum') return { note: 'Sudah direkod' };
     if (o.status === 'gabung') return { note: 'Sudah direkod sebagai pindahan', view: { text: '↔️ RM ' + o.jumlah.toFixed(2) + ' sudah direkod sebagai pindahan.', kb: [] } };
     if (o.status === 'abai') return { note: 'Sudah diabaikan' };
     if (aksi === 'nx') { o.status = 'abai'; ntTulis_(o); return { note: 'Diabaikan', view: { text: 'Diabaikan: RM ' + o.jumlah.toFixed(2) + (o.nama ? ' · ' + o.nama : ''), kb: [] } }; }
+
+    if (aksi === 'nl') return ntBayar_(o, p[2]);
+    if (aksi === 'nb') { var cb = ntCalon_(o); if (cb.length && cb[0].s === 1) ntBilIngatSet_(o, '-'); }
 
     var label = o.bank ? NT_BANK_[o.bank].n : 'Bank', pas = aksi === 'np' && o.pasangan ? ntCari_(o.pasangan) : null;
     var rec = { amount: o.jumlah, date: o.masa.substring(0, 10), who: who, tel: o.id.replace(/[^a-z0-9]/g, '') };
