@@ -37,6 +37,7 @@ App mempunyai enam bahagian utama: **Hari Ini, Kalendar, Tugasan, Bajet, Dapur**
 
 ### Tugasan
 - Tugasan sekali, harian, mingguan, bulanan, tahunan atau pada hari tertentu.
+- Bahagian **Kerja** untuk kerja ofis: tambah dengan satu baris, dan terima senarai yang belum siap di Telegram pada pagi hari bekerja. Hujung minggu dan cuti umum mengikut negeri yang dipilih dalam Kalendar.
 - Boleh diberikan kepada Suami, Isteri, Bersama atau Bergilir.
 - Menyokong langkah kerja, anggaran kos, sejarah dan templat rutin rumah.
 
@@ -163,6 +164,7 @@ Bot ini adalah pilihan. Cipta bot melalui [@BotFather](https://t.me/BotFather), 
 | `/senarai` | Lihat senarai beli dan tanda troli |
 | `/tugas buang sampah esok` | Tambah tugasan |
 | `/tugasan` | Lihat dan siapkan tugasan |
+| `/kerja siapkan laporan esok` | Tambah kerja ofis (sembang peribadi). `/kerja` sahaja memaparkan senarai |
 | `/acara klinik anak esok 10pg` | Tambah acara kalendar |
 | `/esok`, `/minggu` | Acara esok atau 7 hari akan datang |
 | `12.50 nasi lemak` | Rekod belanja (sembang peribadi). `/b` di hadapan juga boleh |
@@ -171,7 +173,7 @@ Bot ini adalah pilihan. Cipta bot melalui [@BotFather](https://t.me/BotFather), 
 | `/lauk` | Senarai lauk anak |
 | `/bantuan` | Senarai arahan |
 
-Dalam sembang peribadi, `beli …` dan `tugas …` juga boleh ditaip tanpa `/`. Bot bertanya dahulu jika nombor dalam mesej mungkin bukan harga atau melebihi RM500, dan memberi amaran jika jumlah yang sama sudah direkod.
+Dalam sembang peribadi, `beli …`, `tugas …` dan `kerja …` juga boleh ditaip tanpa `/`. Bot bertanya dahulu jika nombor dalam mesej mungkin bukan harga atau melebihi RM500, dan memberi amaran jika jumlah yang sama sudah direkod.
 
 Bot menyemak mesej setiap minit, jadi jawapan mungkin mengambil masa sehingga seminit. Bot juga boleh menghantar peringatan acara, tugasan yang belum siap, barang sekolah untuk esok, amaran bajet dan perubahan terkini ke group.
 
@@ -198,6 +200,7 @@ Tambah nilai TNG dan pindahan antara akaun sendiri dikendalikan sebagai **Pindah
 - Pautan notifikasi bank mengandungi kunci rahsia bagi setiap orang. Sesiapa yang memilikinya boleh menambah rekod sehingga RM500 setiap satu, tetapi tidak boleh membaca data. Setiap rekod dimaklumkan di Telegram, dan pautan boleh ditukar pada bila-bila masa. Teks penuh notifikasi tidak disimpan, dan mesej TAC atau OTP dibuang. Jika jumlah RM tidak dijumpai, permulaan teks terakhir dipaparkan dalam app dengan nombor ditutup.
 - Fail yang dimuat naik kekal peribadi dalam Google Drive anda, kecuali folder dokumen yang anda kongsi melalui `DOCS_SHARE_WITH`.
 - Suami dan Isteri boleh melihat semua transaksi masing-masing. App ini tidak menyediakan rekod peribadi antara pasangan.
+- Kerja ofis tidak dihantar ke group keluarga dan tidak bercampur dengan senarai pasangan, tetapi pasangan masih boleh melihatnya dengan memilih nama anda dalam Tugasan.
 - Sesiapa yang mempunyai pautan `/exec` boleh membuka skrin PIN. Kongsi pautan itu dengan keluarga sahaja.
 
 App berhubung dengan perkhidmatan luar ini apabila ciri berkaitan digunakan: JAKIM e-Solat (sandaran: waktusolat.app), Telegram, laman asal resepi atau kalendar iCloud, serta Google Fonts, jsDelivr dan cdnjs untuk fon, ikon dan pembaca PDF.

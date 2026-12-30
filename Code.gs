@@ -23,7 +23,7 @@
 
 // Versi fail ini. Mesti sama dengan VERSI_MODUL_ (Modul.gs) dan VERSI_UI (Index.html).
 // "Semak sistem" dalam app akan memberi amaran jika ada fail yang tertinggal versi lama.
-var VERSI_CODE_ = '2026-12-30d';
+var VERSI_CODE_ = '2026-12-30e';
 
 function prop_(k) {
   var v = (PropertiesService.getScriptProperties().getProperty(k) || '').trim();
