@@ -21,7 +21,7 @@
  * Lajur Sheet mengikut susunan medan; menyisip di tengah akan menyebabkan data lama tersalah lajur.
  */
 
-var VERSI_MODUL_ = '2027-01-01a';   // mesti sama dengan VERSI_CODE_ (Code.gs) dan VERSI_UI (Index.html)
+var VERSI_MODUL_ = '2027-01-01b';   // mesti sama dengan VERSI_CODE_ (Code.gs) dan VERSI_UI (Index.html)
 
 var EXP_CATS_ = ['Dapur', 'Anak', 'Bil', 'Kenderaan', 'Rumah', 'Makan Luar', 'Kesihatan', 'Pendidikan', 'Lain-lain'];
 var DAYS_MY_ = ['Isnin', 'Selasa', 'Rabu', 'Khamis', 'Jumaat', 'Sabtu', 'Ahad'];
@@ -6377,6 +6377,21 @@ function bajetPenuh_(who) {
   return r;
 }
 
+// Akaun yang ditunjuk dalam Bajet, pilihan setiap orang. BAKI_PILIH_<who> = {"id akaun":1|0}; {} = belum memilih.
+// Paparan sahaja: "Semua akaun", "Boleh belanja" dan ringkasan harian tidak berubah.
+function bakiPilih_(who) { try { return JSON.parse(prop_('BAKI_PILIH_' + who) || '{}') || {}; } catch (e) { return {}; } }
+function setBakiPilih(pilih) {   // null = kembali kepada paparan asal
+  return write_(function () {
+    var k = 'BAKI_PILIH_' + (CURRENT_WHO_ === 'Isteri' ? 'Isteri' : 'Suami'), o = {}, n = 0;
+    if (pilih) {
+      modRows_('akaun').forEach(function (a) { if (a.id in pilih) { o[a.id] = pilih[a.id] ? 1 : 0; n += o[a.id]; } });
+      if (!n) throw new Error('Pilih sekurang-kurangnya satu akaun.');
+      props_().setProperty(k, JSON.stringify(o));
+    } else props_().deleteProperty(k);
+    return { success: true, bakiPilih: o };
+  });
+}
+
 function budgetCore_(meWho) {
   ensureFinanceSeed_();
   try { bilMigrate_(); autoDebitRun_(); } catch (eA) { console.error('autoDebit', eA); }
@@ -6394,7 +6409,7 @@ function budgetCore_(meWho) {
   c.accounts.forEach(function (a) { var r = accRows.filter(function (x) { return x.id === a.id; })[0]; if (a.kind === 'Kad kredit' && r) a.card = kadInfo_(r, a.balance, txns, today); });
   var lastPay = dates.length ? dates[dates.length - 1] : '';
   return {
-    success: true, me: meWho, period: per, salaryAdded: made,
+    success: true, me: meWho, period: per, salaryAdded: made, bakiPilih: bakiPilih_(meWho),
     accounts: c.accounts, byCat: c.byCat, totals: c.totals,
     commitments: commits, commitTotal: r2_(commits.reduce(function (s, x) { return s + x.amount; }, 0)), commitLeft: left,
     cats: modRows_('kategori'), teka: tekaanKat_(txns, modRows_('kategori')),

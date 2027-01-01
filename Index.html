@@ -1203,6 +1203,11 @@
   .hero-boleh span { font-size:.78rem; opacity:.85; }
   .hero-boleh b { font-size:1.15rem; font-variant-numeric:tabular-nums; margin-left:auto; }
   .hero-boleh span:last-child { flex-basis:100%; }
+  .hero-pilih { margin-left:8px; padding:5px 12px; border:0; border-radius:999px; background:rgba(255,255,255,.18); color:#fff; font:inherit; font-size:.78rem; cursor:pointer; }
+  .hero-akaun { margin-top:10px; font-size:.84rem; color:rgba(255,255,255,.88); font-variant-numeric:tabular-nums; }
+  .hero-akaun div { display:flex; justify-content:space-between; gap:12px; padding:3px 0; }
+  .hero-akaun span { min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+  .hero-akaun b { font-weight:600; white-space:nowrap; }
   .acc-act { display:flex !important; flex-direction:row !important; gap:6px; margin-top:6px; flex-wrap:wrap; }
   .acc-act button { display:inline-block !important; width:auto !important; flex:0 0 auto; }
   .acc-act button { border:1px solid var(--line); background:var(--surface); color:var(--ink); border-radius:999px; padding:3px 10px; font:inherit; font-size:.74rem; cursor:pointer; }
@@ -2245,7 +2250,7 @@
     // salinan terakhir dalam telefon, kemudian dikemas kini. Selepas app dibuka, pukalData mengambil data semua halaman
     // dalam satu panggilan di latar. Salinan memakai awalan 'hub_hi_', yang dibuang semasa log keluar dan pemulihan sandaran.
     var halNo = 0, halAkhir = {}, halMasa = {}, tulisNo = 0;
-    var RPC_TULIS = /^(add|update|delete|toggle|mod(Save|Delete|Done)|dapur(Set|Save|Delete|Beli|Luput|Troli|Selesai|Had)|lauk(Status|Guna)|resepi(Fav|Masak)|recipeTo|importRecipe|foto(Simpan)|rd(Simpan|Duplikat|Padam|Profil|Foto)|rm(Siap|Rosak|Templat|Foto$)|kereta(Km$|Foto$|Perbaharui)|kenderaanTemplat|periodicDone|dok(Fail|Perbaharui)|wl(Beli|Batal|Tabung)|jalan(Buat|Edit|Item|Tambah|Tanda)|vaksin|temujanji|rawatan|takwimSave|sekolahSelesai|cukaiTanda|tugas|txnSave|billPaid|hutangPaid|kadBayar|tabung(Simpan|Keluar)|saveReceipt|sampahPulih|migrate|setCutiNegeri)/;
+    var RPC_TULIS = /^(add|update|delete|toggle|mod(Save|Delete|Done)|dapur(Set|Save|Delete|Beli|Luput|Troli|Selesai|Had)|lauk(Status|Guna)|resepi(Fav|Masak)|recipeTo|importRecipe|foto(Simpan)|rd(Simpan|Duplikat|Padam|Profil|Foto)|rm(Siap|Rosak|Templat|Foto$)|kereta(Km$|Foto$|Perbaharui)|kenderaanTemplat|periodicDone|dok(Fail|Perbaharui)|wl(Beli|Batal|Tabung)|jalan(Buat|Edit|Item|Tambah|Tanda)|vaksin|temujanji|rawatan|takwimSave|sekolahSelesai|cukaiTanda|tugas|txnSave|billPaid|hutangPaid|kadBayar|tabung(Simpan|Keluar)|saveReceipt|sampahPulih|migrate|setCutiNegeri|setBakiPilih)/;
     // t: guna data. ada: data sudah dalam ingatan. p: turut diambil oleh pukalData.
     var HAL = {
       fetchEvents: { t: function(r, a) { if (a && a[1]) terapJadual(r, { start: a[1], end: a[2] }); } },
@@ -5415,7 +5420,7 @@
 
     // ---------- SISTEM & SANDARAN ----------
     // Mesti sama dengan VERSI_CODE_ (Code.gs) dan VERSI_MODUL_ (Modul.gs)
-    var VERSI_UI = '2027-01-01a';
+    var VERSI_UI = '2027-01-01b';
     var bkData = null;
 
     function muatSandaran() {
@@ -5534,13 +5539,54 @@
 
     var AKAUN_IC = { 'Bank': '🏦', 'E-wallet': '📱', 'Tunai': '💵', 'Kad kredit': '💳' };
 
-    // Hero Bajet: baki akaun saya, bar belanja berbanding pendapatan, jumlah semua akaun
+    // Akaun yang ditunjuk: pilihan sendiri, atau akaun saya tanpa simpanan jika belum memilih (juga untuk akaun baharu)
+    function bakiAda() { return !!KEW && Object.keys(KEW.bakiPilih || {}).length > 0; }
+    function bakiTunjuk(a) { var p = KEW.bakiPilih || {}; return a.id in p ? !!p[a.id] : a.owner === KEW.me && a.kind !== 'Simpanan'; }
+    function bakiJumlah(l) { return Math.round(l.reduce(function(s, a) { return s + (Number(a.balance) || 0); }, 0) * 100) / 100; }
+    function bakiForm() {
+      var acc = (KEW && KEW.accounts) || [];
+      if (!acc.length) return;
+      openForm({
+        title: 'Pilih akaun ditunjuk', fields: [], values: {},
+        onSubmit: function(v, fin) {
+          var p = {}, n = 0;
+          document.querySelectorAll('#formBody input[data-akaun]').forEach(function(c) { p[c.dataset.akaun] = c.checked ? 1 : 0; if (c.checked) n++; });
+          if (!n) { fin(); toast('Pilih sekurang-kurangnya satu akaun.'); return; }
+          bakiSimpan(p, fin);
+        }
+      });
+      document.getElementById('formBody').innerHTML = ['Suami', 'Isteri'].map(function(w) {
+        var l = acc.filter(function(a) { return a.owner === w; });
+        return !l.length ? '' : '<div class="lbl" style="margin:4px 0 6px;">' + w + '</div><div class="g" style="background:var(--surface); margin-bottom:12px;">' + l.map(function(a) {
+          return '<label class="g-row" style="cursor:pointer;"><div class="g-ic">' + (AKAUN_IC[a.kind] || '🏦') + '</div><div class="g-t"><b>' + esc(a.name) + '</b><span>' + esc(a.kind || '') + ' · ' + rmS(a.balance) + '</span></div>' +
+            '<input type="checkbox" data-akaun="' + esc(a.id) + '" data-rm="' + (Number(a.balance) || 0) + '"' + (bakiTunjuk(a) ? ' checked' : '') + ' onchange="bakiKira()" style="width:22px; height:22px; flex-shrink:0;"></label>';
+        }).join('') + '</div>';
+      }).join('') + '<div class="g" style="background:var(--surface); margin-bottom:12px;"><div class="g-row total"><div class="g-t"><b>Jumlah ditunjuk</b></div><span class="g-v" id="bakiJum"></span></div></div>' +
+        '<div class="upload-hint" style="margin:0 0 12px;">Pilihan ini untuk paparan anda sahaja. Akaun lain masih boleh direkod, dan "Boleh belanja" tetap mengira semua akaun kecuali simpanan.</div>' +
+        (bakiAda() ? '<button type="button" class="ph-btn" onclick="this.disabled = true; var b = this; bakiSimpan(null, function() { b.disabled = false; })">Kembali ke paparan asal</button>' : '');
+      bakiKira();
+    }
+    function bakiKira() {
+      var s = 0;
+      document.querySelectorAll('#formBody input[data-akaun]:checked').forEach(function(c) { s += Number(c.dataset.rm); });
+      document.getElementById('bakiJum').textContent = rmS(Math.round(s * 100) / 100);
+    }
+    function bakiSimpan(p, fin) {
+      rpc('setBakiPilih', [p], function(r) {
+        KEW.bakiPilih = r.bakiPilih; closeForm(); renderModul(); toast(p ? '✅ Pilihan akaun disimpan.' : '✅ Paparan asal digunakan.');
+        muatModulAtauKew();
+      }, fin);
+    }
+
+    // Hero Bajet: baki akaun saya (atau akaun pilihan), bar belanja berbanding pendapatan, jumlah semua akaun
     function bajetHeroHtml() {
       if (!KEW || !KEW.totals) return '';
       if ((modState.bjSeg || 'ringkasan') !== 'ringkasan') return '';
       var t = KEW.totals, pct = t.income > 0 ? t.expense / t.income * 100 : 0;
-      var amt = Math.abs(t.mine).toLocaleString('en-MY', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
-      return '<div class="hero-money"><small>Baki akaun saya</small><b>' + (t.mine < 0 ? '−' : '') + '<em>RM</em>' + amt + '</b></div>' +
+      var acc = KEW.accounts || [], ada = bakiAda(), dipilih = acc.filter(bakiTunjuk), baki = ada ? bakiJumlah(dipilih) : t.mine;
+      var amt = Math.abs(baki).toLocaleString('en-MY', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+      return '<div class="hero-money"><small>' + (ada ? 'Baki ' + dipilih.length + ' akaun dipilih' : 'Baki akaun saya') + (acc.length ? '<button type="button" class="hero-pilih" onclick="bakiForm()">Pilih akaun</button>' : '') + '</small><b>' + (baki < 0 ? '−' : '') + '<em>RM</em>' + amt + '</b></div>' +
+        (ada ? '<div class="hero-akaun">' + dipilih.map(function(a) { return '<div><span>' + esc(a.name) + '</span><b>' + rmS(a.balance) + '</b></div>'; }).join('') + '</div>' : '') +
         (t.income > 0 ? '<div class="hero-bar' + (pct > 100 ? ' over' : '') + '"><i style="width:' + Math.min(100, pct) + '%"></i></div>' : '<div style="height:12px;"></div>') +
         '<div class="hero-meta"><span>Belanja ' + rmS(t.expense) + (t.income > 0 ? ' daripada ' + rmS(t.income) : '') + '</span><span>Semua akaun ' + rmS(t.all) + (t.savings ? ' · Simpanan ' + rmS(t.savings) : '') + '</span></div>' +
         (t.boleh != null && (KEW.accounts || []).length ? '<button class="hero-boleh" onclick="showInfo(\'Boleh belanja\', bolehInfoHtml())"><span>Boleh belanja hingga gaji</span><b>' + rmS(t.boleh) + '</b><span>' +
@@ -5647,23 +5693,27 @@
     function bjAkaunHtml() {
       var acc = KEW.accounts || [], t = KEW.totals;
       if (!acc.length) return sec('Akaun', '<button class="g-row" onclick="bukaModul(\'akaun\')"><div class="g-t"><b>Tambah akaun pertama</b><span>Bank, e-wallet, tunai atau kad kredit</span></div><span class="chev">›</span></button>');
-      var h = '<section class="sec"><div class="g"><div class="money2"><div><small>Semua akaun</small><b' + (t.all < 0 ? ' class="neg"' : '') + '>' + rmS(t.all) + '</b><span>Tanpa simpanan</span></div><div><small>Simpanan</small><b>' + rmS(t.savings) + '</b><span>ASB, Tabung Haji dan lain-lain</span></div></div></div></section>';
+      var h = '<section class="sec"><div class="g"><div class="money2"><div><small>Semua akaun</small><b' + (t.all < 0 ? ' class="neg"' : '') + '>' + rmS(t.all) + '</b><span>Tanpa simpanan</span></div><div><small>Simpanan</small><b>' + rmS(t.savings) + '</b><span>ASB, Tabung Haji dan lain-lain</span></div></div>' +
+        '<button class="g-row" style="margin-top:12px;" onclick="bakiForm()"><div class="g-t"><b>Pilih akaun ditunjuk</b><span>' + (bakiAda() ? acc.filter(bakiTunjuk).length + ' daripada ' + acc.length + ' akaun' : 'Semua akaun') + '</span></div><span class="chev">›</span></button></div></section>';
+      var baris = function(a) {
+        var k = a.card, sub = esc(a.kind || ''), extra = '';
+        if (k) {
+          sub = (k.avail != null ? 'Baki had ' + rmS(k.avail) : 'Hutang ' + rmS(k.owed)) + (k.perlu > 0 ? ' · Bayar ' + rmS(k.perlu) + ' sebelum ' + pendek(k.due) : (k.stmt ? ' · Penyata dilunaskan' : ''));
+          if (k.limit) extra = pbar(k.owed / k.limit * 100, k.owed / k.limit >= 0.8 ? 'warn' : '');
+        } else if (a.lastCheck) sub += ' · disemak ' + pendek(a.lastCheck);
+        return '<div class="g-row"><div class="g-ic ' + (a.owner === 'Isteri' ? 'isteri' : 'suami') + '">' + (AKAUN_IC[a.kind] || '🏦') + '</div>' +
+          '<div class="g-t"><b>' + esc(a.name) + (a.isDefault === 'Ya' ? ' ⭐' : '') + '</b><span>' + sub + '</span>' + extra +
+          '<span class="acc-act">' + (k ? '<button data-id="' + esc(a.id) + '" onclick="kadBayarForm(this.dataset.id)">💳 Bayar</button>' : '') +
+          '<button data-id="' + esc(a.id) + '" onclick="akaunSemakForm(this.dataset.id)">⚖️ Semak baki</button></span></div>' +
+          '<span class="g-v' + (a.balance < 0 ? ' neg' : '') + '">' + rmS(a.balance) + '</span></div>';
+      };
+      var tunjuk = bakiAda() ? acc.filter(bakiTunjuk) : acc, lain = acc.filter(function(a) { return tunjuk.indexOf(a) < 0; });
       ['Suami', 'Isteri'].forEach(function(w) {
-        var l = acc.filter(function(a) { return a.owner === w; });
+        var l = tunjuk.filter(function(a) { return a.owner === w; });
         if (!l.length) return;
-        h += sec(w, l.map(function(a) {
-          var k = a.card, sub = esc(a.kind || ''), extra = '';
-          if (k) {
-            sub = (k.avail != null ? 'Baki had ' + rmS(k.avail) : 'Hutang ' + rmS(k.owed)) + (k.perlu > 0 ? ' · Bayar ' + rmS(k.perlu) + ' sebelum ' + pendek(k.due) : (k.stmt ? ' · Penyata dilunaskan' : ''));
-            if (k.limit) extra = pbar(k.owed / k.limit * 100, k.owed / k.limit >= 0.8 ? 'warn' : '');
-          } else if (a.lastCheck) sub += ' · disemak ' + pendek(a.lastCheck);
-          return '<div class="g-row"><div class="g-ic ' + (w === 'Isteri' ? 'isteri' : 'suami') + '">' + (AKAUN_IC[a.kind] || '🏦') + '</div>' +
-            '<div class="g-t"><b>' + esc(a.name) + (a.isDefault === 'Ya' ? ' ⭐' : '') + '</b><span>' + sub + '</span>' + extra +
-            '<span class="acc-act">' + (k ? '<button data-id="' + esc(a.id) + '" onclick="kadBayarForm(this.dataset.id)">💳 Bayar</button>' : '') +
-            '<button data-id="' + esc(a.id) + '" onclick="akaunSemakForm(this.dataset.id)">⚖️ Semak baki</button></span></div>' +
-            '<span class="g-v' + (a.balance < 0 ? ' neg' : '') + '">' + rmS(a.balance) + '</span></div>';
-        }).join(''), w === (l.length === acc.length ? w : 'Suami') ? '<button onclick="bukaModul(\'akaun\')">Urus akaun</button>' : '');
+        h += sec(w, l.map(baris).join(''), w === (l.length === tunjuk.length ? w : 'Suami') ? '<button onclick="bukaModul(\'akaun\')">Urus akaun</button>' : '');
       });
+      if (lain.length) h += sec('Tidak ditunjuk', '<details><summary class="g-foot">' + lain.length + ' akaun lain</summary>' + lain.map(baris).join('') + '</details>');
       return h;
     }
 
