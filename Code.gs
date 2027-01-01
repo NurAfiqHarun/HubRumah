@@ -23,7 +23,7 @@
 
 // Versi fail ini. Mesti sama dengan VERSI_MODUL_ (Modul.gs) dan VERSI_UI (Index.html).
 // "Semak sistem" dalam app akan memberi amaran jika ada fail yang tertinggal versi lama.
-var VERSI_CODE_ = '2027-01-01a';
+var VERSI_CODE_ = '2027-01-01b';
 
 function prop_(k) {
   var v = (PropertiesService.getScriptProperties().getProperty(k) || '').trim();
@@ -1538,7 +1538,7 @@ function logout(token) {
 // terbina JavaScript seperti eval, ditolak. Fungsi pelayan baharu yang dipanggil oleh Index.html MESTI ditambah di sini.
 var RPC_ALLOW_ = {};
 [
-  'cutiSenarai setCutiNegeri',
+  'cutiSenarai setCutiNegeri setBakiPilih',
   'cukaiData cukaiTanda cukaiKumpul laporanTahun dapurLuput dapurTroli pukalData',
   'sampahSenarai sampahPulih',
   'notifData notifKunci notifUji',
