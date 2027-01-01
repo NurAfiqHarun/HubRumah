@@ -192,6 +192,8 @@ Telefon boleh menghantar notifikasi TNG eWallet, Bank Islam dan Maybank ke Hub R
 
 Tambah nilai TNG dan pindahan antara akaun sendiri dikendalikan sebagai **Pindahan** supaya tidak dikira sebagai belanja. Bagi pindahan ke akaun sendiri, bot bertanya akaun destinasi sekali dan mengingati pilihan itu. Jika transaksi itu mungkin bil atau ansuran, bot menawarkan butang **Ya, bil … dibayar**, yang merekod belanja, memajukan tarikh akhir bil atau mengurangkan baki hutang sekali gus. Pilihan bagi setiap nama diingat, dan **Batal** memulangkan semuanya. Format mesej setiap bank boleh berubah, jadi semak makluman bot dari semasa ke semasa.
 
+**Kad debit dan kad kredit.** Bot membaca jenis kad dan 4 digit akhirnya daripada notifikasi. Belanja kad debit masuk ke akaun bank, dan belanja kad kredit masuk ke akaun jenis **Kad kredit** yang namanya mengandungi nama bank itu. Tambah akaun itu dalam Bajet > Akaun. Jika ada beberapa kad kredit bagi bank yang sama, bot bertanya sekali bagi setiap kad dan mengingatinya, atau letakkan 4 digit akhir dalam nama akaun. Bayaran bil kad kredit direkod sebagai **Pindahan** dari bank ke kad, supaya belanja tidak dikira dua kali.
+
 ## Keselamatan dan privasi
 
 - Setiap permintaan data disemak di pelayan dengan sesi PIN. Hanya fungsi dalam senarai putih boleh dipanggil.

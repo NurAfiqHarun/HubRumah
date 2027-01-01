@@ -21,7 +21,7 @@
  * Lajur Sheet mengikut susunan medan; menyisip di tengah akan menyebabkan data lama tersalah lajur.
  */
 
-var VERSI_MODUL_ = '2026-12-30f';   // mesti sama dengan VERSI_CODE_ (Code.gs) dan VERSI_UI (Index.html)
+var VERSI_MODUL_ = '2027-01-01a';   // mesti sama dengan VERSI_CODE_ (Code.gs) dan VERSI_UI (Index.html)
 
 var EXP_CATS_ = ['Dapur', 'Anak', 'Bil', 'Kenderaan', 'Rumah', 'Makan Luar', 'Kesihatan', 'Pendidikan', 'Lain-lain'];
 var DAYS_MY_ = ['Isnin', 'Selasa', 'Rabu', 'Khamis', 'Jumaat', 'Sabtu', 'Ahad'];
@@ -2007,7 +2007,7 @@ function laporanTick_() {
 }
 
 // Q3: Telegram /b 12.50 nasi lemak  dan  /resit (gambar)
-var MAKAN_RE_ = /nasi|mee|mi goreng|roti canai|roti|teh|kopi|makan|lunch|dinner|sarapan|breakfast|tengah hari|minum|kuih|burger|ayam goreng|satay|bihun|laksa|kfc|mcd|starbucks|zus|tealive|grabfood|foodpanda/i;
+var MAKAN_RE_ = /nasi|mee|mi goreng|roti canai|roti|teh|kopi|makan|lunch|dinner|sarapan|breakfast|tengah hari|minum|kuih|burger|ayam (?:goreng|gepuk|penyet)|satay|bihun|laksa|kfc|mcd|starbucks|zus|tealive|grabfood|foodpanda/i;
 var MINYAK_RE_ = /petrol|minyak kereta|ron ?9|diesel|\btol\b|parking/i;
 function tgTekaKat_(note) {
   var n = String(note || '').toLowerCase().trim(), cats = {};
@@ -7104,7 +7104,8 @@ function tgCallback_(q) {
 // butang Batal; yang meragukan (lihat ntRagu_) hanya direkod selepas orang itu menekan butang dalam sembang peribadinya.
 // Teks asal tidak disimpan, kecuali 70 aksara pertama notifikasi terakhir yang tiada jumlah RM (nombor ditutup). Mesej TAC/OTP dan promosi dibuang sebelum apa-apa disimpan.
 // Script Properties (automatik): NOTIF_KEY_SUAMI / NOTIF_KEY_ISTERI, NOTIF_LAST_<siapa>, NOTIF_TUNGGU, NOTIF_TANYA_<siapa> ('1' = sentiasa tanya), NOTIF_AKAUN_<siapa>.
-var NT_CFG_ = { name: 'Notifikasi_Bank', headers: ['ID', 'Masa', 'Oleh', 'Bank', 'Jenis', 'Jumlah', 'Nama', 'Kategori', 'Status', 'Akaun', 'Ke_Akaun', 'ID_Transaksi', 'Peranti', 'Cap', 'Pasangan'],
+// Kad: K = kad kredit, D = kad debit, diikuti 4 digit akhir jika ada dalam teks (contoh 'K1234').
+var NT_CFG_ = { name: 'Notifikasi_Bank', headers: ['ID', 'Masa', 'Oleh', 'Bank', 'Jenis', 'Jumlah', 'Nama', 'Kategori', 'Status', 'Akaun', 'Ke_Akaun', 'ID_Transaksi', 'Peranti', 'Cap', 'Pasangan', 'Kad'],
   numeric: [6], numFmt: { 6: '0.00' }, dateCols: [], prefix: 'nt_' };
 var NT_BANK_ = {
   tng: { n: 'TNG eWallet', re: /\btng\b|touch ?['’]?n ?go/i },
@@ -7119,9 +7120,9 @@ var NT_KELUAR_RE_ = /\b(?:paid|pay(?:ment)?|spent|purchased?|debited|deducted|ch
 var NT_MASUK_RE_ = /\b(?:received|credited|refund(?:ed)?|deposited|diterima|menerima|terima wang|dikreditkan|bayaran balik|sent you|transferred (?:to )?you)\b/i;
 var NT_GAGAL_RE_ = /\b(?:unsuccessful|failed|declined|rejected|cancelled|gagal|tidak berjaya|dibatalkan)\b|\bditolak\b(?!\s+(?:rm|myr|dari|daripada))/i;
 var NT_LULUS_RE_ = /\b(?:approve|authori[sz]e|approval|kelulusan|luluskan|sahkan)\b/i;
-var NT_JADI_RE_ = /\b(?:successful(?:ly)?|berjaya|completed|has been|have been|(?:was|were) (?:charged|debited|credited)|telah|you(?:'ve| have)? (?:paid|spent|sent|received|transferred))\b/i;
+var NT_JADI_RE_ = /\b(?:successful(?:ly)?|berjaya|completed|has been|have been|(?:was|were) (?:charged|debited|credited)|telah|you(?:'ve| have)?(?: just)? (?:paid|spent|sent|received|transferred))\b/i;
 var NT_PROMO_RE_ = /\b(?:promo(?:si)?|voucher|baucar|cashback|pulangan tunai|menang|win|discount|diskaun|reward|ganjaran|offer|tawaran|up to|sehingga|as low as|serendah|min(?:imum)? spend|jimat|save|due|akan tiba|reminder|peringatan)\b/i;
-var NT_DAPUR_RE_ = /mart\b|market|pasar|grocer|lotus|tesco|aeon|mydin|econsave|giant|speed ?mart|\bnsk\b|jaya ?grocer|village|kk super|7.?eleven|segi fresh|\bhero\b|fresh|ayam|ikan|sayur|runcit|kedai/i;
+var NT_DAPUR_RE_ = /mart\b|market|pasar|grocer|lotus|tesco|aeon|mydin|econsave|giant|speed ?mart|\bnsk\b|\bnks\b|jaya ?grocer|village|kk super|7.?eleven|segi fresh|\bhero\b|fresh|ayam|ikan|sayur|runcit|kedai/i;
 
 function ntKunciNama_(who) { return 'NOTIF_KEY_' + who.toUpperCase(); }
 function ntSiapa_(k) {
@@ -7130,10 +7131,11 @@ function ntSiapa_(k) {
   return PIN_WHO_.filter(function (w) { return prop_(ntKunciNama_(w)) === k; })[0] || '';
 }
 
-// Pengiraan tulen supaya boleh diuji. Pulangkan { abai: sebab } atau { jenis: 'belanja'|'masuk'|'reload'|'sendiri'|'tunai'|'tanya', jumlah, nama, kredit }
+// Pengiraan tulen supaya boleh diuji. Pulangkan { abai: sebab } atau { jenis: 'belanja'|'masuk'|'reload'|'sendiri'|'tunai'|'kad'|'tanya', jumlah, nama, kad }
 function ntHurai_(text, bank) {
   var t = String(text || '').replace(/[\u0000-\u001f\u007f\u00a0]+/g, ' ').replace(/\s+/g, ' ').trim();
   t = t.replace(/[\u200b-\u200f\u202a-\u202e\u2060\ufeff]/g, '');
+  t = t.replace(/[\u2018\u2019]/g, "'");
   if (t.length < 4) return { abai: 'mesej kosong. Dalam Shortcuts, isi satu baris sahaja: Key ialah t, nilainya Notification > Body' };
   var kod = NT_KOD_RE_.test(t);
   // Kod keselamatan: "TAC 123456" atau "123456 is your OTP". Peringatan seperti "never share your TAC" tidak mengandungi kod.
@@ -7158,18 +7160,44 @@ function ntHurai_(text, bank) {
   var sendiri = /\b(?:to|into|ke|kepada)\s+(?:your\s+)?own\b[^.]{0,20}\baccount\b|\b(?:ke|kepada)\s+akaun\s+(?:anda\s+)?sendiri\b/i.exec(t);
   if (sendiri) {
     var ak = /(\d{4})(?!\d)/.exec(t.substring(sendiri.index).replace(/\bref\b.*$/i, ''));
-    return { jenis: 'sendiri', jumlah: jumlah, nama: 'Akaun sendiri' + (ak ? ' ' + ak[1] : ''), pasti: jadi, kredit: false };
+    return { jenis: 'sendiri', jumlah: jumlah, nama: 'Akaun sendiri' + (ak ? ' ' + ak[1] : ''), pasti: jadi, kad: '' };
+  }
+  var kad = ntKad_(t);
+  // Bil kad kredit dibayar: pindahan dari bank ke kad, kerana belanjanya sudah direkod semasa kad digunakan
+  if (ntBayarKad_(t)) {
+    if (kad.charAt(0) !== 'K') kad = 'K';
+    return { jenis: 'kad', jumlah: jumlah, nama: 'Kad kredit' + (kad.length > 1 ? ' ' + kad.slice(1) : ''), pasti: jadi && !masuk, kad: kad };
   }
   if (bank === 'tng' && /\breload|\btop[- ]?up|tambah nilai/i.test(t)) jenis = 'reload';
   else if (/\batm\b|cash withdrawal|pengeluaran tunai/i.test(t)) jenis = 'tunai';
   else if (masuk && !/\b(?:received by|diterima oleh)\b/i.test(t)) jenis = 'masuk';
   else if (keluar) jenis = 'belanja';
-  return { jenis: jenis, jumlah: jumlah, nama: ntNama_(t, jenis), pasti: jadi || /\b(?:debited|credited|received|charged|didebitkan|dikreditkan|diterima|menerima)\b/i.test(t), kredit: /credit card|kad kredit/i.test(t) };
+  return { jenis: jenis, jumlah: jumlah, nama: ntNama_(t, jenis), pasti: jadi || /\b(?:debited|credited|received|charged|didebitkan|dikreditkan|diterima|menerima)\b/i.test(t), kad: kad };
+}
+// Kad yang digunakan: 'K1234' (kredit), 'D1234' (debit) atau '' jika teks tidak menyebut kad.
+// Maybank menulis "Maybank Debit Card Visa ending 1234" bagi debit, tetapi hanya nama produk, "... Visa Platinum ending 1234", bagi kredit.
+function ntKad_(t) {
+  var m = /\b(?:your|anda)\b([^.;]{0,60}?)\b(?:ending|berakhir)\b(?: (?:in|with|dengan))?[\s:*x.-]*(\d{4})(?!\d)/i.exec(t);
+  var jenama = /\b(?:visa|master ?card|amex|american express)\b/i, kata = m ? m[1] : t;
+  if (/\bdebit[- ]card\b|\bkad debit\b/i.test(kata)) return 'D' + (m ? m[2] : '');
+  if (/\bcredit[- ]card\b|\bkad kredit\b/i.test(kata) || m && jenama.test(kata)) return 'K' + (m ? m[2] : '');
+  return '';
+}
+function ntBayarKad_(t) {
+  var kk = '(?:credit[- ]card|kad kredit|(?:visa|master ?card|amex|american express)\\b[^.;]{0,20}\\bending)';
+  var guna = '(?:with|using|via|by|at|on|di|dengan|menggunakan|melalui|from|dari|daripada)';
+  if (new RegExp('\\b' + guna + '\\s+(?:your\\s+|a\\s+)?(?:\\w+\\s+){0,4}?' + kk, 'i').test(t)) return false;   // kad itu cara bayaran, bukan penerima
+  var re = new RegExp('\\b(?:paid|pay|payment|transferred|transfer|bayaran|pembayaran|pindahan|dibayar)\\b([^.;]{0,60}?)\\b(?:to|for|towards|ke|kepada|bagi|untuk)\\b([^.;]{0,40}?)\\b' + kk, 'i'), m = re.exec(t.replace(/\d\.\d/g, '0'));
+  if (m) return !new RegExp('\\b' + guna + '\\b', 'i').test(m[2]);
+  return /\bcredit[- ]card (?:bill )?payment\b(?![^.]*\b(?:at|to)\b)|\b(?:bayaran|pembayaran) (?:bil )?kad kredit\b(?![^.]*\b(?:di|kepada)\b)/i.test(t);
 }
 
 // Nama kedai atau pengirim: perkataan selepas "to / at / kepada / di", atau "from / daripada" bagi duit masuk
 function ntNama_(t, jenis) {
   var s = t.replace(/(?:RM|MYR)\s*[\d,]+(?:\.\d+)?/gi, ' RM# ');
+  // "... at NAMA KEDAI - CAWANGAN MY with your ... ending 1234": nama boleh mengandungi sempang dan berakhir dengan kod negara
+  var k = /\sat\s+(.{2,60}?)\s+with your\b/i.exec(s);
+  if (k && /[a-z].*[a-z]/i.test(k[1])) return str_(smartCase_(k[1].replace(/\s+MYS?$/, '').replace(/[x*]*\d{4,}/gi, '').replace(/\s+/g, ' ').trim()), 60);
   var henti = "(?=\\s+(?:on|pada|via|melalui|using|menggunakan|with|dengan|from|dari|daripada|to|kepada|was|is|has|have|telah|berjaya|successful(?:ly)?|completed|ref|rujukan|for|untuk|sebanyak|RM#|\\d{1,2}[\\/:.-]\\d)\\b|\\s+RM#|\\s*[,;!()|]|\\.(?:\\s|$)|\\s-\\s|$)";
   var kata = jenis === 'masuk' ? ['from', 'daripada', 'dari'] : ['kepada', 'merchant', 'at', 'to', 'di', '@'];
   for (var i = 0; i < kata.length; i++) {
@@ -7184,13 +7212,21 @@ function ntNama_(t, jenis) {
 }
 
 // Akaun Hub Rumah yang sepadan dengan bank. Kosong jika tiada, supaya mesej boleh memberitahu akaun mana digunakan.
-function ntAkaun_(who, bank, kredit) {
-  var b = NT_BANK_[bank]; if (!b) return '';
-  var l = modRows_('akaun').filter(function (a) { return a.owner === who && b.re.test(a.name) && a.kind !== 'Simpanan'; });
-  var pilih = l.filter(function (a) { return (a.kind === 'Kad kredit') === !!kredit; });
-  if (!pilih.length) pilih = l;
+// kad = 'K....' memilih akaun Kad kredit sahaja, supaya belanja kad tidak masuk ke akaun bank tanpa disedari.
+function ntAkaun_(who, bank, kad) {
+  kad = String(kad || '');
+  var b = NT_BANK_[bank], kredit = kad.charAt(0) === 'K', no = kad.slice(1);
+  var l = modRows_('akaun').filter(function (a) { return a.owner === who && a.kind !== 'Simpanan' && (a.kind === 'Kad kredit') === kredit; });
+  if (no) {
+    var ing = ntIngat_(who)['kad:' + no], ada = l.filter(function (a) { return a.id === ing; })[0] ||
+      l.filter(function (a) { return new RegExp('(?:^|\\D)' + no + '(?!\\d)').test(a.name); })[0];   // nama akaun mengandungi 4 digit kad
+    if (ada) return ada.id;
+  }
+  var pilih = b ? l.filter(function (a) { return b.re.test(a.name); }) : [];
+  if (kredit) return pilih.length === 1 ? pilih[0].id : '';   // lebih daripada satu kad: tanya sekali, kemudian diingat
   return (pilih.filter(function (a) { return a.isDefault === 'Ya'; })[0] || pilih[0] || {}).id || '';
 }
+function ntKurangKad_(o) { return o.kad.charAt(0) === 'K' && !o.akaun && !ntPindah_(o); }
 function ntKategori_(nama) {
   if (!nama) return tgTekaKat_('') === 'Dapur' ? 'Lain-lain' : tgTekaKat_('');
   var c = tgTekaKat_(nama);
@@ -7202,12 +7238,12 @@ function ntKategori_(nama) {
 
 function ntObj_(r) {
   var o = {};
-  ['id', 'masa', 'who', 'bank', 'jenis', 'jumlah', 'nama', 'kat', 'status', 'akaun', 'ke', 'txn', 'peranti', 'cap', 'pasangan'].forEach(function (k, i) {
+  ['id', 'masa', 'who', 'bank', 'jenis', 'jumlah', 'nama', 'kat', 'status', 'akaun', 'ke', 'txn', 'peranti', 'cap', 'pasangan', 'kad'].forEach(function (k, i) {
     o[k] = k === 'jumlah' ? Number(r[i]) || 0 : k === 'masa' && r[i] instanceof Date ? fmt_(r[i], 'yyyy-MM-dd HH:mm:ss') : String(r[i] == null ? '' : r[i]);
   });
   return o;
 }
-function ntBaris_(o) { return [o.id, o.masa, o.who, o.bank, o.jenis, o.jumlah, o.nama, o.kat, o.status, o.akaun, o.ke, o.txn, o.peranti, o.cap, o.pasangan]; }
+function ntBaris_(o) { return [o.id, o.masa, o.who, o.bank, o.jenis, o.jumlah, o.nama, o.kat, o.status, o.akaun, o.ke, o.txn, o.peranti, o.cap, o.pasangan, o.kad]; }
 function ntCari_(id) { return readRows_(NT_CFG_).map(ntObj_).filter(function (o) { return o.id === String(id); })[0] || null; }
 function ntTulis_(o) { var sh = getSheet_(NT_CFG_), row = findRow_(sh, o.id); if (row) writeRow_(sh, row, ntBaris_(o), NT_CFG_); }
 function ntUmurSaat_(o) {
@@ -7228,27 +7264,34 @@ function ntTerima_(who, bank, peranti, text) {
   var h = ntHurai_(text, bank);
   if (h.abai) { ntCatat_(who, label + ': diabaikan (' + h.abai + ')'); return; }
 
-  var akaun = ntAkaun_(who, bank, h.kredit), cap = sha_(String(text).replace(/\s+/g, ' ').trim().toLowerCase()).substring(0, 16);
+  var akaun = ntAkaun_(who, bank, h.jenis === 'kad' ? '' : h.kad), cap = sha_(String(text).replace(/\s+/g, ' ').trim().toLowerCase()).substring(0, 16);
   var o = { id: newId_('nt_'), masa: fmt_(new Date(), 'yyyy-MM-dd HH:mm:ss'), who: who, bank: bank, jenis: h.jenis, jumlah: h.jumlah, nama: h.nama,
-            kat: ntKategori_(h.nama), status: 'hantar', akaun: akaun, ke: '', txn: '', peranti: peranti, cap: cap, pasangan: '' };
+            kat: ntKategori_(h.nama), status: 'hantar', akaun: akaun, ke: '', txn: '', peranti: peranti, cap: cap, pasangan: '', kad: h.kad };
   if (h.jenis === 'reload') { o.ke = akaun; o.akaun = ''; }
   if (h.jenis === 'sendiri') {
     var ing = /\d{4}$/.test(h.nama) ? ntIngat_(who)[bank + ':' + h.nama.slice(-4)] : '';
     o.ke = ing && modFindObj_('akaun', ing) ? ing : '';
   }
   if (h.jenis === 'tunai') o.ke = (modRows_('akaun').filter(function (a) { return a.owner === who && a.kind === 'Tunai'; })[0] || {}).id || '';
+  if (h.jenis === 'kad') {   // jika kad bank ini tidak dijumpai, guna satu-satunya kad kredit yang ada
+    var semua = modRows_('akaun').filter(function (a) { return a.owner === who && a.kind === 'Kad kredit'; });
+    o.ke = ntAkaun_(who, bank, h.kad) || (semua.length === 1 ? semua[0].id : '');
+  }
   // Bank lain membayar TNG: itu tambah nilai, bukan belanja
   if (h.jenis === 'belanja' && bank !== 'tng' && NT_BANK_.tng.re.test(h.nama)) { o.jenis = 'reload'; o.ke = ntAkaun_(who, 'tng'); }
 
   var kembar = false, ulang = withLock_(20000, function () {
     var rows = readRows_(NT_CFG_).slice(-40).map(ntObj_).filter(function (x) { return x.who === who && x.jumlah === o.jumlah && ntUmurSaat_(x) < 900; });
     // Notifikasi sama daripada telefon kedua, atau dihantar dua kali oleh telefon yang sama
-    if (rows.some(function (x) { return x.bank === bank && x.peranti !== peranti && x.jenis === o.jenis && !rows.some(function (y) { return y.id !== x.id && y.bank === bank && y.peranti === peranti && y.jenis === o.jenis; }) ||
+    if (rows.some(function (x) { return x.bank === bank && x.peranti !== peranti && x.jenis === o.jenis && x.kad === o.kad && !rows.some(function (y) { return y.id !== x.id && y.bank === bank && y.peranti === peranti && y.jenis === o.jenis; }) ||
                                         x.cap === cap && x.peranti === peranti && ntUmurSaat_(x) < 20; })) return true;
-    kembar = rows.some(function (x) { return x.bank === bank && x.jenis === o.jenis && x.nama === o.nama; });
+    kembar = rows.some(function (x) { return x.bank === bank && x.jenis === o.jenis && x.nama === o.nama && x.kad === o.kad; });
+    // Bank pembayar dan bank kad sama-sama memaklumkan bayaran bil kad yang sama
+    if (o.jenis === 'kad' && rows.some(function (x) { return x.jenis === 'kad' && x.bank !== bank && x.status !== 'abai'; })) o.status = 'gabung';
     // Keluar dari satu akaun dan masuk ke akaun lain dalam masa 15 minit: mungkin pindahan sendiri
     var arah = function (x) { return x.jenis === 'masuk' || x.jenis === 'reload' && x.bank === 'tng' ? 1 : x.jenis === 'tanya' || x.jenis === 'tunai' ? 0 : -1; };
-    var p = rows.filter(function (x) { return x.bank !== bank && !x.pasangan && !NT_BAYAR_RE_.test(x.ke) && x.status !== 'gabung' && x.status !== 'abai' && x.jenis !== 'tunai' && arah(x) * arah(o) === -1; }).pop();
+    var p = rows.filter(function (x) { return x.bank !== bank && !x.pasangan && !NT_BAYAR_RE_.test(x.ke) && x.status !== 'gabung' && x.status !== 'abai' && x.jenis !== 'tunai' && arah(x) * arah(o) === -1 &&
+      !(x.kad && o.jenis === 'masuk' || o.kad && x.jenis === 'masuk') && x.jenis !== 'kad' && o.jenis !== 'kad'; }).pop();   // belanja kad di kedai bukan pindahan ke akaun lain
     if (p && p.txn && (p.jenis === 'reload' || p.jenis === 'sendiri') && arah(o) === 1 && p.ke === akaun) o.status = 'gabung';   // sebelah lagi sudah direkod sebagai pindahan
     else if (p) {
       o.pasangan = p.id;
@@ -7279,6 +7322,7 @@ function ntRagu_(o) {
   }
   if (ntPindah_(o)) return !ntBolehPindah_(o) ? 'Akaun tidak lengkap' : ntSama_(o) ? 'Sudah ada rekod yang sama' : '';
   if (o.jenis !== 'belanja' && o.jenis !== 'masuk') return 'Jenis transaksi tidak jelas';
+  if (ntKurangKad_(o)) return 'Akaun kad kredit belum dipilih';
   if (!o.akaun) return 'Tiada akaun yang sepadan dengan bank ini';
   if (!o.nama) return 'Nama tidak dapat dibaca';
   if (ntSama_(o)) return 'Sudah ada rekod yang sama';
@@ -7334,6 +7378,7 @@ function ntBilIngatSet_(o, id) {
 function ntBayar_(o, id) {
   var hutang = modFindObj_('hutang', id), bil = hutang ? null : modFindObj_('bil', id), x = hutang || bil;
   if (!x) return { note: 'Bil itu sudah tiada', view: ntPaparan_(o) };
+  if (ntKurangKad_(o) && !(o.akaun = ntAkaun_(o.who, o.bank, o.kad))) return { note: 'Pilih akaun kad kredit dahulu', view: ntPaparan_(o) };
   var sudah = ntSudahBayar_(id, (hutang ? x.dueDate : x.due) || '', o.masa.substring(0, 10));
   if (sudah) return { note: 'Sudah ditanda dibayar pada ' + fmt_(parseDateKey_(sudah), 'dd/MM'), view: ntPaparan_(o) };
   var acc = ntAkaunGuna_(o), r = hutang ? hutangPaid(id, o.masa.substring(0, 10), o.jumlah, acc) : billPaid(id, o.masa.substring(0, 10), o.who, o.jumlah, acc);
@@ -7386,23 +7431,23 @@ function ntAuto_(o) {
 
 function ntNamaAkaun_(id) { return id ? (modFindObj_('akaun', id) || {}).name || '' : ''; }
 function ntAkaunGuna_(o) { return o.akaun && modFindObj_('akaun', o.akaun) ? o.akaun : defaultAccount_(o.who); }
-function ntPindah_(o) { return !!(o.pasangan || o.jenis === 'reload' || o.jenis === 'tunai' || o.jenis === 'sendiri'); }
+function ntPindah_(o) { return !!(o.pasangan || o.jenis === 'reload' || o.jenis === 'tunai' || o.jenis === 'sendiri' || o.jenis === 'kad'); }
 // "Akaun sendiri 8007" -> akaun Hub Rumah yang dipilih kali pertama. Diingat bagi setiap orang dan bank.
 function ntIngat_(who) { try { return JSON.parse(prop_('NOTIF_AKAUN_' + who.toUpperCase()) || '{}') || {}; } catch (e) { return {}; } }
 function ntIngatSet_(o, id) {
-  if (!/\d{4}$/.test(o.nama)) return;
-  var p = ntIngat_(o.who), k = o.bank + ':' + o.nama.slice(-4);
+  var k = o.jenis === 'sendiri' ? (/\d{4}$/.test(o.nama) ? o.bank + ':' + o.nama.slice(-4) : '') : o.kad.charAt(0) === 'K' && o.kad.length > 1 ? 'kad:' + o.kad.slice(1) : '', p = ntIngat_(o.who);
+  if (!k || !id && !p[k]) return;
   if (id) p[k] = id; else delete p[k];
   props_().setProperty('NOTIF_AKAUN_' + o.who.toUpperCase(), JSON.stringify(p));
 }
-// Rekod pindahan dibatalkan: tanya semula akaun destinasi pada kali seterusnya
-function ntLupa_(txn) { readRows_(NT_CFG_).slice(-200).map(ntObj_).forEach(function (o) { if (o.txn === String(txn) && o.jenis === 'sendiri') ntIngatSet_(o, ''); }); }
+// Rekod pindahan atau belanja kad dibatalkan: tanya semula akaun yang diingat pada kali seterusnya
+function ntLupa_(txn) { readRows_(NT_CFG_).slice(-200).map(ntObj_).forEach(function (o) { if (o.txn === String(txn) && (o.jenis === 'sendiri' || o.kad)) ntIngatSet_(o, ''); }); }
 function ntBolehPindah_(o) { return !!(o.akaun && o.ke && o.akaun !== o.ke); }
 
 function ntPaparan_(o) {
   var label = o.bank ? NT_BANK_[o.bank].n : 'Bank', L = [], kb = [], b = function (t, a) { return { text: t, callback_data: a + ':' + o.id }; };
   var pindah = ntPindah_(o);
-  var tajuk = pindah ? (o.jenis === 'tunai' ? 'Pengeluaran tunai' : o.jenis === 'sendiri' ? 'Pindahan ke akaun sendiri' : o.pasangan ? 'Pindahan sendiri?' : 'Tambah nilai TNG') : o.jenis === 'masuk' ? 'Duit masuk' : o.jenis === 'belanja' ? 'Belanja' : 'Transaksi';
+  var tajuk = pindah ? (o.jenis === 'tunai' ? 'Pengeluaran tunai' : o.jenis === 'sendiri' ? 'Pindahan ke akaun sendiri' : o.jenis === 'kad' ? 'Bayaran kad kredit' : o.pasangan ? 'Pindahan sendiri?' : 'Tambah nilai TNG') : o.jenis === 'masuk' ? 'Duit masuk' : o.jenis === 'belanja' ? 'Belanja' : 'Transaksi';
   L.push('🔔 ' + label + ' · ' + tajuk, 'RM ' + o.jumlah.toFixed(2) + (o.nama ? ' · ' + o.nama : '') + (o.jenis === 'belanja' && !pindah ? ' · ' + o.kat : ''));
   if (pindah) {
     // Sumber tambah nilai tidak disebut dalam notifikasi TNG: tawarkan akaun bank yang ada
@@ -7413,14 +7458,21 @@ function ntPaparan_(o) {
       var dst = ntSumber_(o);
       L.push(dst.length ? 'Ke akaun mana? Pilihan ini diingat.' : 'Akaun destinasi belum ada dalam Hub Rumah. Tambah dalam Bajet > Akaun, atau tekan Abaikan.');
       dst.forEach(function (a, i) { kb.push([{ text: 'Ke ' + a.name, callback_data: 'np:' + o.id + ':' + i }]); });
+    } else if (o.jenis === 'kad' && o.akaun) {
+      var kd = ntSumber_(o);
+      L.push(kd.length ? 'Kad yang mana?' : NT_TIADA_KAD_);
+      kd.forEach(function (a, i) { kb.push([{ text: 'Ke ' + a.name, callback_data: 'np:' + o.id + ':' + i }]); });
+      if (!kd.length) kb.push([b('Sudah ditambah, rekod', 'np')]);
     } else if (o.jenis === 'reload' && o.ke) {
       var src = ntSumber_(o);
       L.push(src.length ? 'Tambah nilai dari akaun mana?' : 'Tiada akaun bank untuk dipilih. Tambah dalam Bajet > Akaun.');
       src.forEach(function (a, i) { kb.push([{ text: 'Dari ' + a.name, callback_data: 'np:' + o.id + ':' + i }]); });
-    } else L.push(o.jenis === 'tunai' ? 'Tiada akaun Tunai dalam Hub Rumah.' : 'Akaun TNG belum ada dalam Hub Rumah.');
+    } else L.push(o.jenis === 'kad' ? 'Akaun bank untuk ' + label + ' belum ada dalam Hub Rumah.' : o.jenis === 'tunai' ? 'Tiada akaun Tunai dalam Hub Rumah.' : 'Akaun TNG belum ada dalam Hub Rumah.');
     kb.push([b(o.pasangan && o.jenis === 'masuk' ? 'Duit masuk' : 'Belanja', o.pasangan && o.jenis === 'masuk' ? 'nm' : 'nb'), b('Abaikan', 'nx')]);
   } else {
-    L.push('Akaun: ' + (ntNamaAkaun_(ntAkaunGuna_(o)) || 'tiada'));
+    var perluKad = ntKurangKad_(o), kk = perluKad ? ntSumber_(o) : [];
+    if (perluKad) L.push(kk.length ? 'Dibayar dengan kad kredit' + (o.kad.length > 1 ? ' ' + o.kad.slice(1) : '') + '. Akaun yang mana?' + (o.kad.length > 1 ? ' Pilihan ini diingat.' : '') : NT_TIADA_KAD_);
+    else L.push('Akaun: ' + (ntNamaAkaun_(ntAkaunGuna_(o)) || 'tiada'));
     var calon = ntCalon_(o);
     calon.forEach(function (x) {
       var N = x.nama.charAt(0).toUpperCase() + x.nama.substring(1);
@@ -7428,7 +7480,10 @@ function ntPaparan_(o) {
       L.push('🧾 ' + N + (x.nilai ? ' · RM ' + x.nilai.toFixed(2) : '') + (x.due ? ' · akhir ' + fmt_(parseDateKey_(x.due), 'dd/MM') : ''));
       kb.push([{ text: '🧾 Ya, ' + str_(x.nama, 34) + ' dibayar', callback_data: 'nl:' + o.id + ':' + x.id }]);
     });
-    if (o.jenis === 'masuk') kb.push([b('✅ Rekod duit masuk', 'nm')], [b('Ini belanja', 'nb'), b('Abaikan', 'nx')]);
+    if (kk.length) {
+      kk.forEach(function (a, i) { kb.push([{ text: a.name, callback_data: 'nb:' + o.id + ':' + i }]); });
+      kb.push([b('Abaikan', 'nx')]);
+    } else if (o.jenis === 'masuk') kb.push([b('✅ Rekod duit masuk', 'nm')], [b('Ini belanja', 'nb'), b('Abaikan', 'nx')]);
     else if (o.jenis === 'belanja') kb.push([b(calon.length ? 'Bukan bil, rekod belanja' : '✅ Rekod belanja', 'nb')], [b('Ini duit masuk', 'nm'), b('Abaikan', 'nx')]);
     else kb.push([b('Belanja', 'nb'), b('Duit masuk', 'nm')], [b('Abaikan', 'nx')]);
   }
@@ -7436,10 +7491,12 @@ function ntPaparan_(o) {
   var sama = ntSama_(o);
   if (sama && NT_BAYAR_RE_.test(sama.ref || '') && (calon || []).some(function (x) { return x.sudah; })) sama = null;   // sudah diberitahu di atas
   if (sama) L.push('⚠️ Sudah ada rekod RM ' + o.jumlah.toFixed(2) + ' pada ' + fmt_(parseDateKey_(sama.date), 'dd/MM') + ': ' + (sama.note || sama.category) + '. Tekan Abaikan jika sama.');
-  else if (o.sebab && o.sebab !== 'tetapan' && o.sebab !== 'Akaun tidak lengkap' && !/sudah ditanda dibayar$/.test(o.sebab)) L.push('Ditanya kerana: ' + o.sebab + '.');
+  else if (o.sebab && o.sebab !== 'tetapan' && o.sebab !== 'Akaun tidak lengkap' && !ntKurangKad_(o) && !/sudah ditanda dibayar$/.test(o.sebab)) L.push('Ditanya kerana: ' + o.sebab + '.');
   return { text: L.join('\n'), kb: kb };
 }
+var NT_TIADA_KAD_ = 'Akaun kad kredit belum ada dalam Hub Rumah. Tambah dalam Bajet > Akaun dengan jenis Kad kredit dan nama bank itu, kemudian tekan butang di bawah.';
 function ntSumber_(o) {
+  if (o.jenis === 'kad' || ntKurangKad_(o)) return modRows_('akaun').filter(function (a) { return a.owner === o.who && a.kind === 'Kad kredit'; }).slice(0, 8);
   if (o.jenis === 'sendiri') return modRows_('akaun').filter(function (a) { return a.owner === o.who && a.id !== o.akaun && a.kind !== 'Tunai'; }).slice(0, 8);
   return modRows_('akaun').filter(function (a) { return a.owner === o.who && a.id !== o.ke && (a.kind === 'Bank' || a.kind === 'Kad kredit'); }).slice(0, 6);
 }
@@ -7492,13 +7549,23 @@ function ntButang_(d, who) {
     var label = o.bank ? NT_BANK_[o.bank].n : 'Bank', pas = aksi === 'np' && o.pasangan ? ntCari_(o.pasangan) : null;
     var rec = { amount: o.jumlah, date: o.masa.substring(0, 10), who: who, tel: o.id.replace(/[^a-z0-9]/g, '') };
     // Jenis asal pindahan menyimpan akaun sumber dan destinasi; belanja / duit masuk menggunakan akaun bank itu sendiri
-    var sendiri = o.pasangan || o.jenis === 'reload' ? ntAkaun_(who, o.bank) : o.akaun;
+    var sendiri = o.pasangan || o.jenis === 'reload' ? ntAkaun_(who, o.bank, o.kad) : o.akaun;
+    if (aksi !== 'np' && ntKurangKad_(o)) {
+      o.akaun = p[2] !== undefined ? (ntSumber_(o)[Number(p[2])] || {}).id || '' : ntAkaun_(who, o.bank, o.kad);   // akaun mungkin baru ditambah
+      if (!o.akaun) return { note: 'Pilih atau tambah akaun kad kredit dahulu', view: ntPaparan_(o) };
+      if (p[2] !== undefined) ntIngatSet_(o, o.akaun);
+      sendiri = o.akaun;
+    }
     if (aksi === 'np') {
       if (o.jenis === 'reload' && p[2] !== undefined && !o.akaun) o.akaun = (ntSumber_(o)[Number(p[2])] || {}).id || '';
       if (o.jenis === 'sendiri' && p[2] !== undefined && !o.ke) { o.ke = (ntSumber_(o)[Number(p[2])] || {}).id || ''; if (o.ke) ntIngatSet_(o, o.ke); }
+      if (o.jenis === 'kad' && !o.ke) {
+        o.ke = p[2] !== undefined ? (ntSumber_(o)[Number(p[2])] || {}).id || '' : ntAkaun_(who, o.bank, o.kad);
+        if (o.ke && p[2] !== undefined) ntIngatSet_(o, o.ke);
+      }
       if (!ntBolehPindah_(o)) return { note: 'Akaun tidak lengkap' };
       rec.type = 'Pindahan'; rec.account = o.akaun; rec.toAccount = o.ke;
-      rec.note = o.jenis === 'tunai' ? 'Pengeluaran tunai' : o.jenis === 'reload' || pas && pas.jenis === 'reload' ? 'Tambah nilai TNG' : 'Pindahan sendiri';
+      rec.note = o.jenis === 'kad' ? 'Bayar kad ' + ntNamaAkaun_(o.ke) : o.jenis === 'tunai' ? 'Pengeluaran tunai' : o.jenis === 'reload' || pas && pas.jenis === 'reload' ? 'Tambah nilai TNG' : 'Pindahan sendiri';
     } else {
       rec.type = aksi === 'nm' ? 'Pendapatan' : 'Perbelanjaan';
       rec.account = sendiri || defaultAccount_(who); rec.note = o.nama || label;
@@ -7531,7 +7598,8 @@ function ntUrl_() {
 function ntData_() {
   var w = CURRENT_WHO_, k = prop_(ntKunciNama_(w)), u = ntUrl_(), last = String(prop_('NOTIF_LAST_' + w.toUpperCase())).split('|');
   return { success: true, on: !!k, auto: prop_('NOTIF_TANYA_' + w.toUpperCase()) !== '1', hadAuto: NT_HAD_AUTO_, tg: !!prop_('TG_CHAT_' + w.toUpperCase()), url: k && u ? u + '?k=' + k : '',
-           banks: Object.keys(NT_BANK_).map(function (b) { return { k: b, n: NT_BANK_[b].n, akaun: ntNamaAkaun_(ntAkaun_(w, b)) }; }),
+           banks: Object.keys(NT_BANK_).map(function (b) { return { k: b, n: NT_BANK_[b].n, akaun: ntNamaAkaun_(ntAkaun_(w, b)),
+             kad: modRows_('akaun').filter(function (a) { return a.owner === w && a.kind === 'Kad kredit' && NT_BANK_[b].re.test(a.name); }).map(function (a) { return a.name; }).join(', ') }; }),
            last: last.length > 1 ? { at: last[0], teks: last.slice(1).join('|') } : null };
 }
 function notifData() { return api_(ntData_); }
