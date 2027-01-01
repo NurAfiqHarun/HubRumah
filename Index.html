@@ -5420,7 +5420,7 @@
 
     // ---------- SISTEM & SANDARAN ----------
     // Mesti sama dengan VERSI_CODE_ (Code.gs) dan VERSI_MODUL_ (Modul.gs)
-    var VERSI_UI = '2027-01-01b';
+    var VERSI_UI = '2027-01-01c';
     var bkData = null;
 
     function muatSandaran() {
@@ -5562,7 +5562,7 @@
             '<input type="checkbox" data-akaun="' + esc(a.id) + '" data-rm="' + (Number(a.balance) || 0) + '"' + (bakiTunjuk(a) ? ' checked' : '') + ' onchange="bakiKira()" style="width:22px; height:22px; flex-shrink:0;"></label>';
         }).join('') + '</div>';
       }).join('') + '<div class="g" style="background:var(--surface); margin-bottom:12px;"><div class="g-row total"><div class="g-t"><b>Jumlah ditunjuk</b></div><span class="g-v" id="bakiJum"></span></div></div>' +
-        '<div class="upload-hint" style="margin:0 0 12px;">Pilihan ini untuk paparan anda sahaja. Akaun lain masih boleh direkod, dan "Boleh belanja" tetap mengira semua akaun kecuali simpanan.</div>' +
+        '<div class="upload-hint" style="margin:0 0 12px;">Pilihan ini untuk paparan anda sahaja. Akaun yang tidak ditanda disembunyikan dari halaman depan Bajet dan tidak dikira dalam "Boleh belanja", tetapi masih boleh direkod. Akaun simpanan tidak pernah dikira dalam "Boleh belanja".</div>' +
         (bakiAda() ? '<button type="button" class="ph-btn" onclick="this.disabled = true; var b = this; bakiSimpan(null, function() { b.disabled = false; })">Kembali ke paparan asal</button>' : '');
       bakiKira();
     }
@@ -5573,7 +5573,12 @@
     }
     function bakiSimpan(p, fin) {
       rpc('setBakiPilih', [p], function(r) {
-        KEW.bakiPilih = r.bakiPilih; closeForm(); renderModul(); toast(p ? '✅ Pilihan akaun disimpan.' : '✅ Paparan asal digunakan.');
+        KEW.bakiPilih = r.bakiPilih;
+        var t = KEW.totals;   // kemas kini serta-merta; kiraan pelayan menyusul
+        t.bolehDari = bakiAda() ? bakiJumlah(KEW.accounts.filter(function(a) { return a.kind !== 'Simpanan' && bakiTunjuk(a); })) : t.all;
+        t.boleh = Math.round((t.bolehDari - (KEW.commitLeft || 0)) * 100) / 100;
+        t.sehari = Math.round(Math.max(0, t.boleh) / Math.max(1, KEW.period.daysLeft) * 100) / 100;
+        closeForm(); renderModul(); toast(p ? '✅ Pilihan akaun disimpan.' : '✅ Paparan asal digunakan.');
         muatModulAtauKew();
       }, fin);
     }
@@ -5588,14 +5593,14 @@
       return '<div class="hero-money"><small>' + (ada ? 'Baki ' + dipilih.length + ' akaun dipilih' : 'Baki akaun saya') + (acc.length ? '<button type="button" class="hero-pilih" onclick="bakiForm()">Pilih akaun</button>' : '') + '</small><b>' + (baki < 0 ? '−' : '') + '<em>RM</em>' + amt + '</b></div>' +
         (ada ? '<div class="hero-akaun">' + dipilih.map(function(a) { return '<div><span>' + esc(a.name) + '</span><b>' + rmS(a.balance) + '</b></div>'; }).join('') + '</div>' : '') +
         (t.income > 0 ? '<div class="hero-bar' + (pct > 100 ? ' over' : '') + '"><i style="width:' + Math.min(100, pct) + '%"></i></div>' : '<div style="height:12px;"></div>') +
-        '<div class="hero-meta"><span>Belanja ' + rmS(t.expense) + (t.income > 0 ? ' daripada ' + rmS(t.income) : '') + '</span><span>Semua akaun ' + rmS(t.all) + (t.savings ? ' · Simpanan ' + rmS(t.savings) : '') + '</span></div>' +
+        '<div class="hero-meta"><span>Belanja ' + rmS(t.expense) + (t.income > 0 ? ' daripada ' + rmS(t.income) : '') + '</span>' + (ada ? '' : '<span>Semua akaun ' + rmS(t.all) + (t.savings ? ' · Simpanan ' + rmS(t.savings) : '') + '</span>') + '</div>' +
         (t.boleh != null && (KEW.accounts || []).length ? '<button class="hero-boleh" onclick="showInfo(\'Boleh belanja\', bolehInfoHtml())"><span>Boleh belanja hingga gaji</span><b>' + rmS(t.boleh) + '</b><span>' +
           (t.boleh > 0 ? '≈ ' + rmS(t.sehari) + ' sehari · ' + KEW.period.daysLeft + ' hari' : 'Komitmen melebihi baki') + ' ⓘ</span></button>' : '');
     }
     // Q1: cara "Boleh belanja" dikira
     function bolehInfoHtml() {
       var t = KEW.totals, com = (KEW.commitments || []).filter(function(c) { return c.left > 0; });
-      return '<div class="g"><div class="g-row"><div class="g-t"><b>Baki semua akaun</b><span>Tanpa akaun simpanan; hutang kad kredit ditolak</span></div><span class="g-v">' + rmS(t.all) + '</span></div>' +
+      return '<div class="g"><div class="g-row"><div class="g-t"><b>' + (bakiAda() ? 'Baki akaun dipilih' : 'Baki semua akaun') + '</b><span>Tanpa akaun simpanan; hutang kad kredit ditolak</span></div><span class="g-v">' + rmS(t.bolehDari != null ? t.bolehDari : t.all) + '</span></div>' +
         com.map(function(c) { return '<div class="g-row"><div class="g-t"><b>' + esc(c.title) + '</b><span>' + esc(c.src) + (c.paid ? ' · dibayar ' + rmS(c.paid) : '') + ' · belum dibayar</span></div><span class="g-v">−' + rmS(c.left) + '</span></div>'; }).join('') +
         '<div class="g-row total"><div class="g-t"><b>Boleh belanja</b><span>' + KEW.period.daysLeft + ' hari hingga gaji</span></div><span class="g-v' + (t.boleh < 0 ? ' neg' : '') + '">' + rmS(t.boleh) + '</span></div></div>';
     }

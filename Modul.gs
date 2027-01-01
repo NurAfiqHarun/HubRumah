@@ -21,7 +21,7 @@
  * Lajur Sheet mengikut susunan medan; menyisip di tengah akan menyebabkan data lama tersalah lajur.
  */
 
-var VERSI_MODUL_ = '2027-01-01b';   // mesti sama dengan VERSI_CODE_ (Code.gs) dan VERSI_UI (Index.html)
+var VERSI_MODUL_ = '2027-01-01c';   // mesti sama dengan VERSI_CODE_ (Code.gs) dan VERSI_UI (Index.html)
 
 var EXP_CATS_ = ['Dapur', 'Anak', 'Bil', 'Kenderaan', 'Rumah', 'Makan Luar', 'Kesihatan', 'Pendidikan', 'Lain-lain'];
 var DAYS_MY_ = ['Isnin', 'Selasa', 'Rabu', 'Khamis', 'Jumaat', 'Sabtu', 'Ahad'];
@@ -6378,8 +6378,9 @@ function bajetPenuh_(who) {
 }
 
 // Akaun yang ditunjuk dalam Bajet, pilihan setiap orang. BAKI_PILIH_<who> = {"id akaun":1|0}; {} = belum memilih.
-// Paparan sahaja: "Semua akaun", "Boleh belanja" dan ringkasan harian tidak berubah.
+// Akaun yang tidak dipilih juga dikeluarkan dari "Boleh belanja" orang itu (app dan ringkasan harian).
 function bakiPilih_(who) { try { return JSON.parse(prop_('BAKI_PILIH_' + who) || '{}') || {}; } catch (e) { return {}; } }
+function bakiTunjuk_(a, pilih, me) { return a.id in pilih ? !!pilih[a.id] : a.owner === me && a.kind !== 'Simpanan'; }   // sama dengan bakiTunjuk (Index.html)
 function setBakiPilih(pilih) {   // null = kembali kepada paparan asal
   return write_(function () {
     var k = 'BAKI_PILIH_' + (CURRENT_WHO_ === 'Isteri' ? 'Isteri' : 'Suami'), o = {}, n = 0;
@@ -6402,14 +6403,17 @@ function budgetCore_(meWho) {
   var c = computeBudget_({ today: today, per: per, txns: txns, accounts: accRows, me: meWho });
   var commits = commitments_(per, txns);
   var left = r2_(commits.reduce(function (s, x) { return s + x.left; }, 0));
-  // Q1: Boleh belanja = baki semua akaun (tanpa simpanan; kad kredit sebagai hutang) - komitmen belum dibayar
+  // Q1: Boleh belanja = baki semua akaun, atau akaun yang dipilih (tanpa simpanan; kad kredit sebagai hutang) - komitmen belum dibayar
+  var pilih = bakiPilih_(meWho);
+  c.totals.bolehDari = !Object.keys(pilih).length ? c.totals.all :
+    r2_(c.accounts.filter(function (a) { return a.kind !== 'Simpanan' && bakiTunjuk_(a, pilih, meWho); }).reduce(function (s, a) { return s + a.balance; }, 0));
   c.totals.commitLeft = left;
-  c.totals.boleh = r2_(c.totals.all - left);
+  c.totals.boleh = r2_(c.totals.bolehDari - left);
   c.totals.sehari = r2_(Math.max(0, c.totals.boleh) / Math.max(1, per.daysLeft));
   c.accounts.forEach(function (a) { var r = accRows.filter(function (x) { return x.id === a.id; })[0]; if (a.kind === 'Kad kredit' && r) a.card = kadInfo_(r, a.balance, txns, today); });
   var lastPay = dates.length ? dates[dates.length - 1] : '';
   return {
-    success: true, me: meWho, period: per, salaryAdded: made, bakiPilih: bakiPilih_(meWho),
+    success: true, me: meWho, period: per, salaryAdded: made, bakiPilih: pilih,
     accounts: c.accounts, byCat: c.byCat, totals: c.totals,
     commitments: commits, commitTotal: r2_(commits.reduce(function (s, x) { return s + x.amount; }, 0)), commitLeft: left,
     cats: modRows_('kategori'), teka: tekaanKat_(txns, modRows_('kategori')),

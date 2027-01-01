@@ -44,7 +44,7 @@ App mempunyai enam bahagian utama: **Hari Ini, Kalendar, Tugasan, Bajet, Dapur**
 ### Bajet
 - Empat bahagian: **Ringkasan**, **Transaksi**, **Akaun** dan **Urus** (bil, hutang, berulang, tabung, had, pendapatan dan kategori).
 - Akaun bank, e-dompet, tunai dan kad kredit, dengan pendapatan, perbelanjaan dan pindahan.
-- **Pilih akaun** menentukan baki akaun mana yang ditunjuk, berasingan bagi Suami dan Isteri. Jumlah semua akaun dan "Boleh belanja" tidak berubah.
+- **Pilih akaun** menentukan baki akaun mana yang ditunjuk, berasingan bagi Suami dan Isteri. Akaun yang tidak dipilih hilang dari halaman depan Bajet dan tidak dikira dalam "Boleh belanja".
 - Kategori belanja diteka daripada catatan, berdasarkan rekod lepas anda, dan boleh ditukar.
 - Bajet dikira mengikut **tempoh gaji**, bukan bulan kalendar.
 - Had kategori dengan amaran pada 80% dan 100%.
